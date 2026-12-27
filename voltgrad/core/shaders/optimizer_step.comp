@@ -13,7 +13,7 @@ layout(push_constant) uniform PushConstants {
     int lr;
     int beta;
     uint shift;
-    uint opt_type; // 0=SGD, 1=Momentum, 2=AdamQ
+    uint opt_type; // low byte: 0=SGD, 1=Momentum, 2=AdamQ; bit 8: round to nearest
     int weight_decay;
 } pc;
 
@@ -28,7 +28,13 @@ uint bits_needed_64(int64_t v) {
     return uint(max(findMSB(low) + 2, 2));
 }
 
+int64_t rshift(int64_t v) {
+    if ((pc.opt_type & 256u) != 0u && pc.shift > 0u) v += int64_t(1) << (pc.shift - 1u);
+    return v >> pc.shift;
+}
+
 void main() {
+    uint opt = pc.opt_type & 255u;
     uint i = gl_GlobalInvocationID.x;
     if (i >= pc.count) return;
     
@@ -39,24 +45,24 @@ void main() {
     
     int64_t one = int64_t(1) << pc.shift;
     
-    if (pc.opt_type == 0u) {
+    if (opt == 0u) {
         // SGD
         int64_t prod = int64_t(pc.lr) * g;
-        step = prod >> pc.shift;
-    } else if (pc.opt_type == 1u) {
+        step = rshift(prod);
+    } else if (opt == 1u) {
         // SGDMomentum: v = (beta * v + (1 - beta) * g) >> shift
         int64_t term1 = int64_t(pc.beta) * v;
         int64_t term2 = int64_t(one - int64_t(pc.beta)) * g;
-        v = (term1 + term2) >> pc.shift;
+        v = rshift(term1 + term2);
         velocities[i] = v;
         
         int64_t step_prod = int64_t(pc.lr) * v;
-        step = step_prod >> pc.shift;
+        step = rshift(step_prod);
     } else {
         // AdamQ
         int64_t term1 = int64_t(pc.beta) * v;
         int64_t term2 = int64_t(one - int64_t(pc.beta)) * g;
-        v = (term1 + term2) >> pc.shift;
+        v = rshift(term1 + term2);
         velocities[i] = v;
         
         int64_t sign = 0l;
@@ -67,7 +73,7 @@ void main() {
     }
     
     if (pc.weight_decay > 0) {
-        int64_t decay = (int64_t(pc.weight_decay) * curr_w) >> pc.shift;
+        int64_t decay = rshift(int64_t(pc.weight_decay) * curr_w);
         curr_w -= decay;
     }
     

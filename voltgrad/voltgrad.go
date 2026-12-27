@@ -29,6 +29,7 @@ type (
 	LayerConfig              = core.LayerConfig
 	OptimizerType            = core.OptimizerType
 	OptimizerConfig          = core.OptimizerConfig
+	RoundingMode             = core.RoundingMode
 	DynamicBitOptimizer      = core.DynamicBitOptimizer
 	Pipeline                 = core.Pipeline
 	TrainingConfig           = core.TrainingConfig
@@ -52,6 +53,9 @@ const (
 	OptimizerSGD         = core.OptimizerSGD
 	OptimizerSGDMomentum = core.OptimizerSGDMomentum
 	OptimizerAdamQ       = core.OptimizerAdamQ
+
+	RoundFloor   = core.RoundFloor
+	RoundNearest = core.RoundNearest
 )
 
 // Re-exported Core Constructors & Functional APIs

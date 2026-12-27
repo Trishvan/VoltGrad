@@ -923,6 +923,10 @@ func (e *GpuEngine) OptimizerStep(p *DynamicBitTensor, g *DynamicBitTensor, v *D
 	if g.Len() != count || v.Len() != count {
 		return 0, fmt.Errorf("tensor length mismatch: p=%d, g=%d, v=%d", count, g.Len(), v.Len())
 	}
+	if !e.hw.Is64Bit() && max(p.BitWidth(), g.BitWidth(), v.BitWidth()) > 32 {
+		NewDynamicBitOptimizerWithVelocities(config, nil).StepParamCPU(0, p, g, v)
+		return p.BitWidth(), nil
+	}
 
 	var bufWeights, bufGrads, bufVels *GpuBuffer
 	elemBytes := uint64(8)
@@ -986,7 +990,7 @@ func (e *GpuEngine) OptimizerStep(p *DynamicBitTensor, g *DynamicBitTensor, v *D
 		return p.BitWidth(), err
 	}
 
-	optType := uint32(config.Type)
+	optType := uint32(config.Type) | uint32(config.Rounding)<<8
 	pushOpt := [6]int32{
 		int32(count),
 		config.LearningRateQ16,
@@ -1000,6 +1004,19 @@ func (e *GpuEngine) OptimizerStep(p *DynamicBitTensor, g *DynamicBitTensor, v *D
 	buffersOpt := []*GpuBuffer{bufWeights, bufGrads, bufVels, bufMeta}
 	if err := e.kernelOptimizer.Dispatch(buffersOpt, unsafe.Pointer(&pushOpt[0]), 24, wg); err != nil {
 		return p.BitWidth(), fmt.Errorf("GPU OptimizerStep dispatch failed: %w", err)
+	}
+
+	// A result that does not fit the 32-bit path is flagged as width 33. The host
+	// tensors are still untouched here, so redo the whole step on the 64-bit CPU path.
+	if !e.hw.Is64Bit() {
+		m, err := bufMeta.ReadUint32(1)
+		if err != nil {
+			return p.BitWidth(), err
+		}
+		if m[0] > 32 {
+			NewDynamicBitOptimizerWithVelocities(config, nil).StepParamCPU(0, p, g, v)
+			return p.BitWidth(), nil
+		}
 	}
 
 	// Read updated state back from GPU into Go memory
@@ -1390,6 +1407,7 @@ func (e *GpuEngine) OptimizerStepResident(bufWeights, bufGrads, bufVels, bufPack
 	case OptimizerAdamQ:
 		optType = 2
 	}
+	optType |= uint32(config.Rounding) << 8
 
 	pushOpt := [6]int32{
 		int32(count),
@@ -1418,9 +1436,9 @@ func (e *GpuEngine) OptimizerStepResident(bufWeights, bufGrads, bufVels, bufPack
 	if targetBitWidth < 2 {
 		targetBitWidth = 2
 	}
-	maxGpuWidth := e.hw.MaxGpuBitWidth()
-	if targetBitWidth > maxGpuWidth {
-		targetBitWidth = maxGpuWidth
+	if maxGpuWidth := e.hw.MaxGpuBitWidth(); targetBitWidth > maxGpuWidth {
+		return currentBitWidth, fmt.Errorf(
+			"an update needs more than %d bits, which this device path cannot hold; use a shaderInt64 device or the CPU path", maxGpuWidth)
 	}
 
 	// Perform DBW GPU Repacking directly on the GPU into bufPacked

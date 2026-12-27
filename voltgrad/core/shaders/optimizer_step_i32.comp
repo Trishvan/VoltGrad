@@ -12,7 +12,7 @@ layout(push_constant) uniform PushConstants {
     int lr;
     int beta;
     uint shift;
-    uint opt_type; // 0=SGD, 1=Momentum, 2=AdamQ
+    uint opt_type; // low byte: 0=SGD, 1=Momentum, 2=AdamQ; bit 8: round to nearest
     int weight_decay;
 } pc;
 
@@ -22,72 +22,84 @@ uint bits_needed_32(int val) {
     return uint(max(findMSB(u) + 2, 2));
 }
 
-int fixed_mul_shift(int a, int b, uint shift) {
-    int hi;
-    int lo;
-    imulExtended(a, b, hi, lo);
-    if (shift == 0u) {
-        return lo;
-    } else if (shift < 32u) {
-        return (hi << (32u - shift)) | int(uint(lo) >> shift);
-    } else {
-        return hi >> (shift - 32u);
+bool overflowed = false; // a result of this invocation did not fit in 32 bits
+
+// (hi:lo) >> shift, with rounding, reporting results that do not fit in 32 bits.
+int shift64(int hi, uint lo) {
+    if ((pc.opt_type & 256u) != 0u && pc.shift > 0u) {
+        uint c;
+        if (pc.shift <= 32u) {
+            lo = uaddCarry(lo, 1u << (pc.shift - 1u), c);
+            hi += int(c);
+        } else {
+            hi += 1 << (pc.shift - 33u);
+        }
     }
+    int r;
+    int top; // the bits above the 32 kept ones
+    if (pc.shift == 0u) {
+        r = int(lo);
+        top = hi;
+    } else if (pc.shift < 32u) {
+        r = (hi << (32u - pc.shift)) | int(lo >> pc.shift);
+        top = hi >> pc.shift;
+    } else {
+        r = hi >> (pc.shift - 32u);
+        top = hi >> 31;
+    }
+    if (top != (r >> 31)) overflowed = true;
+    return r;
+}
+
+int mul_shift(int a, int b) {
+    int hi, lo;
+    imulExtended(a, b, hi, lo);
+    return shift64(hi, uint(lo));
+}
+
+int sub_checked(int a, int b) {
+    int d = a - b;
+    if (((a ^ b) & (a ^ d)) < 0) overflowed = true;
+    return d;
+}
+
+int momentum(int v, int g) {
+    int one = 1 << pc.shift;
+    int h1, l1, h2, l2;
+    imulExtended(pc.beta, v, h1, l1);
+    imulExtended(one - pc.beta, g, h2, l2);
+    uint c;
+    uint lo = uaddCarry(uint(l1), uint(l2), c);
+    return shift64(h1 + h2 + int(c), lo);
 }
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (i >= pc.count) return;
-    
+
+    uint opt = pc.opt_type & 255u;
     int g = grads[i];
     int curr_w = weights[i];
     int v = velocities[i];
     int step = 0;
-    
-    int one = 1 << pc.shift;
-    
-    if (pc.opt_type == 0u) {
-        // SGD
-        step = fixed_mul_shift(pc.lr, g, pc.shift);
-    } else if (pc.opt_type == 1u) {
-        // SGDMomentum: v = (beta * v + (1 - beta) * g) >> shift
-        int t1_hi, t1_lo, t2_hi, t2_lo;
-        imulExtended(pc.beta, v, t1_hi, t1_lo);
-        imulExtended(one - pc.beta, g, t2_hi, t2_lo);
-        int sum_hi = t1_hi + t2_hi;
-        uint carry;
-        uint sum_lo = uaddCarry(uint(t1_lo), uint(t2_lo), carry);
-        sum_hi += int(carry);
-        v = (sum_hi << (32u - pc.shift)) | int(sum_lo >> pc.shift);
-        velocities[i] = v;
-        
-        step = fixed_mul_shift(pc.lr, v, pc.shift);
+
+    if (opt == 0u) {
+        step = mul_shift(pc.lr, g);
     } else {
-        // AdamQ
-        int t1_hi, t1_lo, t2_hi, t2_lo;
-        imulExtended(pc.beta, v, t1_hi, t1_lo);
-        imulExtended(one - pc.beta, g, t2_hi, t2_lo);
-        int sum_hi = t1_hi + t2_hi;
-        uint carry;
-        uint sum_lo = uaddCarry(uint(t1_lo), uint(t2_lo), carry);
-        sum_hi += int(carry);
-        v = (sum_hi << (32u - pc.shift)) | int(sum_lo >> pc.shift);
-        velocities[i] = v;
-        
-        int sign = 0;
-        if (v > 0) sign = 1;
-        else if (v < 0) sign = -1;
-        step = (pc.lr * sign) >> 1;
+        v = momentum(v, g);
+        step = (opt == 1u) ? mul_shift(pc.lr, v) : ((pc.lr * sign(v)) >> 1);
     }
-    
     if (pc.weight_decay > 0) {
-        int decay = fixed_mul_shift(pc.weight_decay, curr_w, pc.shift);
-        curr_w -= decay;
+        curr_w = sub_checked(curr_w, mul_shift(pc.weight_decay, curr_w));
     }
-    
-    int new_w = curr_w - step;
+    int new_w = sub_checked(curr_w, step);
+
+    if (overflowed) {
+        // 33 tells the host that this step needs the 64-bit reference path.
+        atomicMax(meta[0], 33u);
+        return;
+    }
+    velocities[i] = v;
     weights[i] = new_w;
-    
-    uint needed = bits_needed_32(new_w);
-    atomicMax(meta[0], needed);
+    atomicMax(meta[0], bits_needed_32(new_w));
 }

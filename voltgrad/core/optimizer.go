@@ -14,13 +14,33 @@ const (
 	OptimizerAdamQ
 )
 
+// RoundingMode selects how the optimizer drops fractional bits.
+type RoundingMode int
+
+const (
+	// RoundFloor is an arithmetic right shift. It rounds towards minus infinity, so
+	// every shift carries a bias of about -0.5 LSB, and a momentum buffer that has
+	// once been negative never decays to zero.
+	RoundFloor RoundingMode = iota
+	// RoundNearest adds half an LSB before the shift, which removes the bias.
+	RoundNearest
+)
+
+func (m RoundingMode) shift(v int64, s uint) int64 {
+	if m == RoundNearest && s > 0 {
+		v += int64(1) << (s - 1)
+	}
+	return v >> s
+}
+
 // OptimizerConfig configures parameter optimization.
 type OptimizerConfig struct {
 	Type            OptimizerType
-	LearningRateQ16 int32 // Learning rate in Q16 (e.g. 0.01 * 65536 = 655)
-	MomentumBeta    int32 // Momentum factor in Q16 (e.g. 0.9 * 65536 = 58982)
-	WeightDecayQ16  int32 // L2 regularizer in Q16 (optional)
-	FractionalBits  uint  // Fixed-point scaling (usually 16 for Q16)
+	LearningRateQ16 int32        // Learning rate in Q16 (e.g. 0.01 * 65536 = 655)
+	MomentumBeta    int32        // Momentum factor in Q16 (e.g. 0.9 * 65536 = 58982)
+	WeightDecayQ16  int32        // L2 regularizer in Q16 (optional)
+	FractionalBits  uint         // Fixed-point scaling (usually 16 for Q16)
+	Rounding        RoundingMode // How shifts round; the zero value keeps the original floor behaviour
 }
 
 // DefaultOptimizerConfig returns recommended default hyperparameters.
@@ -43,7 +63,7 @@ func DefaultOptimizerConfig() OptimizerConfig {
 // If the updated weight w(t+1) exceeds the tensor's current bit-width, the DynamicBitTensor
 // automatically triggers DBW expansion without precision loss.
 type DynamicBitOptimizer struct {
-	config    OptimizerConfig
+	config     OptimizerConfig
 	velocities [][]*DynamicBitTensor // Momentum velocity per parameter tensor
 	steps      int64
 }
@@ -111,6 +131,7 @@ func (opt *DynamicBitOptimizer) StepParamCPU(pIdx int, p, g, v *DynamicBitTensor
 	beta := int64(opt.config.MomentumBeta)
 	one := int64(1 << opt.config.FractionalBits)
 	shift := opt.config.FractionalBits
+	rnd := opt.config.Rounding
 	oldBits := p.BitWidth()
 
 	for i := 0; i < p.Len(); i++ {
@@ -121,17 +142,17 @@ func (opt *DynamicBitOptimizer) StepParamCPU(pIdx int, p, g, v *DynamicBitTensor
 
 		switch opt.config.Type {
 		case OptimizerSGD:
-			updateStep = (lr * gradVal) >> shift
+			updateStep = rnd.shift(lr*gradVal, shift)
 
 		case OptimizerSGDMomentum:
 			oldV := v.Get(i)
-			newV := ((beta * oldV) + ((one - beta) * gradVal)) >> shift
+			newV := rnd.shift(beta*oldV+(one-beta)*gradVal, shift)
 			v.Set(i, newV)
-			updateStep = (lr * newV) >> shift
+			updateStep = rnd.shift(lr*newV, shift)
 
 		case OptimizerAdamQ:
 			oldV := v.Get(i)
-			newV := ((beta * oldV) + ((one - beta) * gradVal)) >> shift
+			newV := rnd.shift(beta*oldV+(one-beta)*gradVal, shift)
 			v.Set(i, newV)
 			sign := int64(0)
 			if newV > 0 {
@@ -143,7 +164,7 @@ func (opt *DynamicBitOptimizer) StepParamCPU(pIdx int, p, g, v *DynamicBitTensor
 		}
 
 		if opt.config.WeightDecayQ16 > 0 {
-			decay := (int64(opt.config.WeightDecayQ16) * currW) >> shift
+			decay := rnd.shift(int64(opt.config.WeightDecayQ16)*currW, shift)
 			currW -= decay
 		}
 
