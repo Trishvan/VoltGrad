@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 )
@@ -138,25 +139,7 @@ func (t *DynamicBitTensor) Get(i int) int64 {
 		panic(fmt.Sprintf("DynamicBitTensor index %d out of bounds [0, %d)", i, t.length))
 	}
 
-	bitOffset := i * t.bitWidth
-	var raw uint64
-	for b := 0; b < t.bitWidth; b++ {
-		byteIdx := (bitOffset + b) / 8
-		bitInByte := (bitOffset + b) % 8
-		bitVal := (t.data[byteIdx] >> bitInByte) & 1
-		raw |= (uint64(bitVal) << b)
-	}
-
-	if t.bitWidth == 64 {
-		return int64(raw)
-	}
-
-	mask := (uint64(1) << t.bitWidth) - 1
-	signBit := uint64(1) << (t.bitWidth - 1)
-	if raw&signBit != 0 {
-		return int64(raw | ^mask)
-	}
-	return int64(raw)
+	return signExtend(loadBits(t.data, i*t.bitWidth, t.bitWidth), t.bitWidth)
 }
 
 // GetInt32 returns the signed 32-bit integer at linear index i.
@@ -175,26 +158,7 @@ func (t *DynamicBitTensor) Set(i int, v int64) {
 		t.Widen(needed)
 	}
 
-	bitOffset := i * t.bitWidth
-	var raw uint64
-	if t.bitWidth == 64 {
-		raw = uint64(v)
-	} else {
-		mask := (uint64(1) << t.bitWidth) - 1
-		raw = uint64(v) & mask
-	}
-
-	for b := 0; b < t.bitWidth; b++ {
-		byteIdx := (bitOffset + b) / 8
-		bitInByte := (bitOffset + b) % 8
-		bitVal := (raw >> b) & 1
-
-		if bitVal == 1 {
-			t.data[byteIdx] |= byte(1 << bitInByte)
-		} else {
-			t.data[byteIdx] &= ^byte(1 << bitInByte)
-		}
-	}
+	storeBits(t.data, i*t.bitWidth, t.bitWidth, uint64(v))
 }
 
 // SetInt32 writes signed 32-bit integer v at linear index i, auto-widening if needed.
@@ -229,27 +193,54 @@ func (t *DynamicBitTensor) Widen(newBitWidth int) {
 	t.data = make([]byte, totalBytes)
 
 	for i, v := range oldValues {
-		bitOffset := i * newBitWidth
-		var raw uint64
-		if newBitWidth == 64 {
-			raw = uint64(v)
-		} else {
-			mask := (uint64(1) << newBitWidth) - 1
-			raw = uint64(v) & mask
-		}
+		storeBits(t.data, i*newBitWidth, newBitWidth, uint64(v))
+	}
+}
 
-		for b := 0; b < newBitWidth; b++ {
-			byteIdx := (bitOffset + b) / 8
-			bitInByte := (bitOffset + b) % 8
-			bitVal := (raw >> b) & 1
-
-			if bitVal == 1 {
-				t.data[byteIdx] |= byte(1 << bitInByte)
-			} else {
-				t.data[byteIdx] &= ^byte(1 << bitInByte)
-			}
+// loadBits returns the width-bit little-endian field that starts at bit offset off.
+// A field can span up to nine bytes, so it needs one 64-bit load plus at most one byte.
+func loadBits(data []byte, off, width int) uint64 {
+	i, sh := off>>3, uint(off&7)
+	var lo uint64
+	if i+8 <= len(data) {
+		lo = binary.LittleEndian.Uint64(data[i:])
+	} else {
+		for k := len(data) - 1; k >= i; k-- {
+			lo = lo<<8 | uint64(data[k])
 		}
 	}
+	raw := lo >> sh
+	if int(sh)+width > 64 {
+		raw |= uint64(data[i+8]) << (64 - sh)
+	}
+	return raw & (^uint64(0) >> (64 - uint(width)))
+}
+
+// storeBits overwrites the width-bit field that starts at bit offset off.
+func storeBits(data []byte, off, width int, v uint64) {
+	i, sh := off>>3, uint(off&7)
+	mask := ^uint64(0) >> (64 - uint(width))
+	v &= mask
+	if i+8 <= len(data) {
+		w := binary.LittleEndian.Uint64(data[i:])
+		w = w&^(mask<<sh) | v<<sh
+		binary.LittleEndian.PutUint64(data[i:], w)
+	} else {
+		m, x := mask<<sh, v<<sh
+		for k := i; k < len(data) && m != 0; k++ {
+			data[k] = data[k]&^byte(m) | byte(x)
+			m >>= 8
+			x >>= 8
+		}
+	}
+	if int(sh)+width > 64 {
+		data[i+8] = data[i+8]&^byte(mask>>(64-sh)) | byte(v>>(64-sh))
+	}
+}
+
+func signExtend(raw uint64, width int) int64 {
+	s := 64 - uint(width)
+	return int64(raw<<s) >> s
 }
 
 // ToInt32Slice unrolls the packed tensor into a contiguous []int32 slice (for Vulkan buffer uploads).
