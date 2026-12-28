@@ -1,0 +1,29 @@
+#version 450
+
+// Copies packed elements into a zeroed buffer at a larger width.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 0) readonly buffer InPacked { uint src[]; };
+layout(std430, binding = 1) buffer OutPacked { uint dst[]; };
+
+layout(push_constant) uniform PushConstants {
+    uint count;
+    uint src_bits;
+    uint dst_bits;
+} pc;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) return;
+    uint o = i * pc.src_bits, k = o >> 5u, s = o & 31u;
+    uint raw = src[k] >> s;
+    if (s + pc.src_bits > 32u) raw |= src[k + 1u] << (32u - s);
+    uint e = 32u - pc.src_bits;
+    uint v = uint(int(raw << e) >> e);
+    if (pc.dst_bits < 32u) v &= (1u << pc.dst_bits) - 1u;
+    o = i * pc.dst_bits;
+    k = o >> 5u;
+    s = o & 31u;
+    atomicOr(dst[k], v << s);
+    if (s + pc.dst_bits > 32u) atomicOr(dst[k + 1u], v >> (32u - s));
+}

@@ -67,13 +67,15 @@ func load(path string) *Data {
 
 type Cfg struct {
 	Name     string `json:"name"`
-	Kind     string `json:"kind"`      // int | float | qat
-	Rule     string `json:"rule"`      // repo: shift each product to Q16 (voltgrad/core); wide: sum raw Q32 products, shift once
-	Round    string `json:"round"`     // floor | nearest | stoch
-	OptRound string `json:"opt_round"` // overrides Round in the optimizer step only
-	FW       uint   `json:"fw"`        // fractional bits of the stored weights
-	Policy   string `json:"policy"`    // static32 | dbw | sat
-	Sat      int    `json:"sat"`       // width for policy sat, or weight bits for qat
+	Kind     string `json:"kind"`         // int | float | qat
+	Rule     string `json:"rule"`         // repo: shift each product to Q16 (voltgrad/core); wide: sum raw Q32 products, shift once; dot: round each sample's gradient once to QG bits
+	Round    string `json:"round"`        // floor | nearest | stoch
+	OptRound string `json:"opt_round"`    // overrides Round in the optimizer step only
+	FW       uint   `json:"fw"`           // fractional bits of the stored weights
+	QV       uint   `json:"qv,omitempty"` // rule dot: fractional bits of the momentum
+	QG       uint   `json:"qg,omitempty"` // rule dot: fractional bits of the gradient sums
+	Policy   string `json:"policy"`       // static32 | dbw | sat
+	Sat      int    `json:"sat"`          // width for policy sat, or weight bits for qat
 	LR       int64  `json:"lr_q16"`
 	Beta     int64  `json:"beta_q16"`
 	Epochs   int    `json:"epochs"`
@@ -228,7 +230,7 @@ func trainInt(c Cfg, d *Data) Result {
 	if c.OptRound != "" {
 		om = modes[c.OptRound]
 	}
-	wide := c.Rule == "wide"
+	wide, dot := c.Rule == "wide", c.Rule == "dot"
 	rng := &xs{uint64(c.Seed)*0x9E3779B97F4A7C15 + 12345}
 	up := 16 - c.FW // bias alignment to the Q16 activations
 
@@ -269,6 +271,9 @@ func trainInt(c Cfg, d *Data) Result {
 	addGrad := func(g []int64, dv, xv int64) int64 {
 		if wide {
 			return dv * xv
+		}
+		if dot {
+			return shr(dv*xv, 32-c.QG, mode, rng)
 		}
 		return shr(dv*xv, 16, mode, rng)
 	}
@@ -343,6 +348,10 @@ func trainInt(c Cfg, d *Data) Result {
 						for _, j := range nz {
 							gr[j] += dv * int64(x[j])
 						}
+					} else if dot {
+						for _, j := range nz {
+							gr[j] += shr(dv*int64(x[j]), 32-c.QG, mode, rng)
+						}
 					} else if mode == 0 {
 						for _, j := range nz {
 							gr[j] += (dv * int64(x[j])) >> 16
@@ -360,7 +369,26 @@ func trainInt(c Cfg, d *Data) Result {
 			}
 			for i := range W {
 				w, v, g := W[i], V[i], G[i]
+				if dot {
+					gq := c.QG
+					if i&1 == 1 {
+						gq = 16 // bias gradients are plain sums of Q16 errors
+					}
+					a, b := uint(0), uint(0) // aligns momentum and gradient before the shift
+					if gq > c.QV {
+						b = gq - c.QV
+					} else {
+						a = c.QV - gq
+					}
+					for j := range w {
+						v[j] = shr((c.Beta*v[j])<<b+((one-c.Beta)*g[j])<<a, 16+b, om, rng)
+						w[j] = max(lo, min(hi, w[j]-shr(c.LR*v[j], 16+c.QV-c.FW, om, rng)))
+					}
+				}
 				for j := range w {
+					if dot {
+						break
+					}
 					nv := shr(c.Beta*v[j]+(one-c.Beta)*g[j], 16, om, rng)
 					v[j] = nv
 					nw := w[j] - shr(c.LR*nv, sshift, om, rng)

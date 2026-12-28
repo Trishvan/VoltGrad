@@ -32,6 +32,8 @@ var shaderFiles = []string{
 	"loss_mse_i32",
 	"optimizer_step_i32",
 	"repack_dbw_i32",
+	"optimizer_compact_i32",
+	"widen_packed_i32",
 }
 
 func findCompiler() (string, string) {

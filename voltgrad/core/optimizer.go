@@ -134,42 +134,59 @@ func (opt *DynamicBitOptimizer) StepParamCPU(pIdx int, p, g, v *DynamicBitTensor
 	rnd := opt.config.Rounding
 	oldBits := p.BitWidth()
 
-	for i := 0; i < p.Len(); i++ {
-		gradVal := g.Get(i)
-		currW := p.Get(i)
+	// Work in blocks, so unpacked values never take more than a few kilobytes.
+	const block = 512
+	var bw, bg, bv [block]int64
+	useV := opt.config.Type != OptimizerSGD
+	for s := 0; s < p.Len(); s += block {
+		n := min(block, p.Len()-s)
+		w, gr, vel := bw[:n], bg[:n], bv[:n]
+		p.UnpackRange(w, s)
+		g.UnpackRange(gr, s)
+		if useV {
+			v.UnpackRange(vel, s)
+		}
+		for i := range w {
+			gradVal := gr[i]
+			currW := w[i]
 
-		var updateStep int64
+			var updateStep int64
 
-		switch opt.config.Type {
-		case OptimizerSGD:
-			updateStep = rnd.shift(lr*gradVal, shift)
+			switch opt.config.Type {
+			case OptimizerSGD:
+				updateStep = rnd.shift(lr*gradVal, shift)
 
-		case OptimizerSGDMomentum:
-			oldV := v.Get(i)
-			newV := rnd.shift(beta*oldV+(one-beta)*gradVal, shift)
-			v.Set(i, newV)
-			updateStep = rnd.shift(lr*newV, shift)
+			case OptimizerSGDMomentum:
+				oldV := vel[i]
+				newV := rnd.shift(beta*oldV+(one-beta)*gradVal, shift)
+				vel[i] = newV
+				updateStep = rnd.shift(lr*newV, shift)
 
-		case OptimizerAdamQ:
-			oldV := v.Get(i)
-			newV := rnd.shift(beta*oldV+(one-beta)*gradVal, shift)
-			v.Set(i, newV)
-			sign := int64(0)
-			if newV > 0 {
-				sign = 1
-			} else if newV < 0 {
-				sign = -1
+			case OptimizerAdamQ:
+				oldV := vel[i]
+				newV := rnd.shift(beta*oldV+(one-beta)*gradVal, shift)
+				vel[i] = newV
+				sign := int64(0)
+				if newV > 0 {
+					sign = 1
+				} else if newV < 0 {
+					sign = -1
+				}
+				updateStep = (lr * sign) >> 1
 			}
-			updateStep = (lr * sign) >> 1
-		}
 
-		if opt.config.WeightDecayQ16 > 0 {
-			decay := rnd.shift(int64(opt.config.WeightDecayQ16)*currW, shift)
-			currW -= decay
-		}
+			if opt.config.WeightDecayQ16 > 0 {
+				decay := rnd.shift(int64(opt.config.WeightDecayQ16)*currW, shift)
+				currW -= decay
+			}
 
-		newW := currW - updateStep
-		p.Set(i, newW)
+			newW := currW - updateStep
+			w[i] = newW
+		}
+		p.PackRange(w, s)
+		if useV {
+			v.PackRange(vel, s)
+		}
 	}
 
 	newBits := p.BitWidth()
@@ -218,9 +235,15 @@ func (opt *DynamicBitOptimizer) StepGPU(gpu *GpuEngine, model ModelArchitecture)
 
 		if pt := p.PersistentGPU(); pt != nil && pt.IsAllocated() {
 			oldBits := p.BitWidth()
-			newBits, err := gpu.OptimizerStepResident(
-				pt.BufferInt64(), pt.BufferGrad(), pt.BufferVel(), pt.BufferPacked(),
-				p.Len(), oldBits, opt.config)
+			var newBits int
+			var err error
+			if pt.IsCompact() {
+				newBits, err = gpu.OptimizerStepCompact(pt, opt.config)
+			} else {
+				newBits, err = gpu.OptimizerStepResident(
+					pt.BufferInt64(), pt.BufferGrad(), pt.BufferVel(), pt.BufferPacked(),
+					p.Len(), oldBits, opt.config)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("resident GPU optimizer step failed on param %d: %w", pIdx, err)
 			}

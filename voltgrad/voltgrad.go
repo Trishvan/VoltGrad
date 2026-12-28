@@ -62,6 +62,7 @@ const (
 var (
 	NewDynamicBitTensor           = core.NewDynamicBitTensor
 	NewPersistentGpuTensor        = core.NewPersistentGpuTensor
+	NewCompactGpuTensor           = core.NewCompactGpuTensor
 	NewHardwareContext            = core.NewHardwareContext
 	NewHardwareContextWithOptions = core.NewHardwareContextWithOptions
 	NewGpuEngine                  = core.NewGpuEngine

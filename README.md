@@ -186,40 +186,45 @@ PASS
 
 Benchmarked on physical hardware (**Intel(R) Iris(R) Xe Graphics**, Vulkan 1.4.323, Driver 0.405.2989, 8074 MB VRAM, Intel Core i5-1135G7 @ 2.40GHz):
 
-### 1. Scaling Throughput & GPU Parallel Cross-Over
+### 1. CPU and GPU
 
-Where matrix dimensions and batch sizes scale ($128 \times 128$, Batch 64/128), GPU parallel ALU compute dominates CPU execution, delivering **up to 7.6x end-to-end speedups**:
+Medians of 5 runs. The CPU path is scalar Go on one core. It unpacks each weight row once per batch.
 
-| Benchmark Operation | Mode | Iterations | Time / Op | Go Heap Alloc / Op* | Allocs / Op | Relative Speedup |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Batched GEMM** ($B=64, 128 \times 128$) | CPU Reference | 31 | 46.40 ms | 66,560 B | 129 allocs | Baseline |
-| **Batched GEMM** ($B=64, 128 \times 128$) | Pooled Transient GPU | 140 | 8.32 ms | 49,556 B | 6 allocs | 5.58x faster |
-| **Batched GEMM** ($B=64, 128 \times 128$) | **Persistent GPU Resident** | **156** | **7.31 ms** | **33,155 B** | **4 allocs** | **6.35x faster (-96.9% allocs)** |
-| **Batched GEMM** ($B=128, 128 \times 128$) | **Persistent GPU Resident** | **91** | **11.17 ms** | **65,926 B** | **4 allocs** | High-throughput batching |
-| **Full Model Training Step** ($128 \to 128 \to 64, B=64$) | CPU Reference | 2 | 585.64 ms | 2,081,288 B | 589 allocs | Baseline |
-| **Full Model Training Step** ($128 \to 128 \to 64, B=64$) | **Persistent GPU Pipeline** | **15** | **76.75 ms** | **235,723 B** | **70 allocs** | **7.63x faster (-88.7% heap mem)** |
+| Benchmark | CPU | GPU, transient buffers | GPU, resident buffers |
+| :--- | ---: | ---: | ---: |
+| Batched GEMM, $128 \times 128$, batch 64 | 0.90 ms | 0.90 ms | 0.82 ms |
+| Batched GEMM, $128 \times 128$, batch 128 | – | – | 1.21 ms |
+| Training step, $128 \to 128 \to 64$, batch 64 | **3.16 ms** | – | 5.30 ms (3.74 ms on the 32-bit path) |
+| Training step, $4 \to 8 \to 2$, batch 32 | **0.011 ms** | – | 2.92 ms |
 
-### 2. Micro-benchmarks & Allocation Elimination
+On this integrated GPU, one CPU core is as fast or faster at these sizes. Earlier versions of this page reported a GPU
+speedup of up to 7.6x. That figure compared the GPU with a CPU path that read weights one bit at a time, and it no longer holds.
 
-For smaller kernel workloads, persistent GPU tensors eliminate host allocations and driver upload overhead:
+### 2. Cost of packed storage
 
-| Benchmark Operation | Mode | Iterations | Time / Op | Go Heap Alloc / Op* | Allocs / Op | Allocation Delta |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **MatMul Forward** ($64 \times 64$) | Pooled Transient GPU | 4,347 | 278.5 µs | 4,744 B | 6 allocs | Baseline |
-| **MatMul Forward** ($64 \times 64$) | **Persistent GPU Resident** | **4,684** | **258.1 µs** | **632 B** | **4 allocs** | **-86.7% heap mem** |
-| **Batched GEMM** ($B=32, 64 \times 64$) | Pooled Transient GPU | 3,744 | 290.5 µs | 12,680 B | 6 allocs | Baseline |
-| **Batched GEMM** ($B=32, 64 \times 64$) | **Persistent GPU Resident** | **3,861** | **318.8 µs** | **8,568 B** | **4 allocs** | **-32.4% heap mem** |
-| **DBW Optimizer Step** ($N=1024$) | Pooled Transient GPU | 3,229 | 376.5 µs | 41,340 B | 9 allocs | Baseline |
-| **DBW Optimizer Step** ($N=1024$) | **Persistent GPU Resident** | **2,724** | **430.1 µs** | **580 B** | **7 allocs** | **-98.6% heap mem** |
-| **Training Step** (Tiny MLP $4 \times 8 \times 2, B=32$) | CPU Reference | 3,975 | 337.6 µs | 10,122 B | 268 allocs | Baseline |
-| **Training Step** (Tiny MLP $4 \times 8 \times 2, B=32$) | **Persistent GPU Pipeline** | **397** | **2.67 ms** | **11,061 B** | **68 allocs** | **-74.6% allocs** |
-| **Persistent Sync** (Host $\leftrightarrow$ GPU) | Bidirectional Sync | 14,814 | 78.3 µs | 20,480 B | 6 allocs | Zero copy |
+Complete training steps of a $784 \to h \to 10$ network at batch size 64, medians of 10 runs (`experiments/packbench`).
+
+| Platform | 32-bit storage | Packed storage | Training state |
+| :--- | ---: | ---: | :--- |
+| CPU, $h = 128$ | 10.6 ms (int32 arrays) | 14.6 ms | packed at current widths |
+| GPU, $h = 128$ | 9.3 ms (`BindGPU`, `Force32Bit`) | 8.4 ms (`BindGPUCompact`) | 128 → 62 bits per parameter |
+| GPU, $h = 1024$ | 37.9 ms (`BindGPU`, `Force32Bit`) | 41.2 ms (`BindGPUCompact`) | 128 → 60 bits per parameter |
+
+`LinearLayer.BindGPUCompact` keeps weights and momentum packed on the device. It needs `HardwareOptions{Force32Bit: true}`.
+
+### 3. Rounding
+
+The default optimizer rounding is a floor, which is biased: with momentum, weights keep drifting after their gradient has
+vanished. Set `Rounding: RoundNearest` in `OptimizerConfig` for training. Each gradient product is still shifted with a floor in
+`BackwardBatched`. That is harmless for fully connected layers, but in the CIFAR-10 study (`experiments/cnnstudy`) the same rule made
+a convolutional network fail, so it has to change before convolution layers are added.
 
 *\*Note on Memory Architecture & Go Heap Alloc / Op: `Go Heap Alloc / Op` measures Go runtime host memory allocations (`B/op`) as reported by `go test -benchmem`. `PersistentGpuTensor` allocates 4 buffers (`bufPacked`, `bufInt64`, `bufGrad`, `bufVel`) of 8 bytes/element each (~32 bytes per parameter element before Vulkan buffer alignment) using `CreateHostCoherentBuffer`. This preallocates physical capacity headroom for DBW widening up to 64-bit without reallocating, resident in host-visible, host-coherent memory (ReBAR VRAM or unified system memory depending on hardware). Inputs and intermediate layer activations currently travel per-batch between Go slices and temporary GPU buffers; full intermediate graph residency without activation roundtrips is targeted for VoltGrad 0.4 (see [CONTRIBUTING.md](CONTRIBUTING.md)).\*
 
 ### How to Reproduce Locally:
 ```powershell
-go test -bench="Benchmark" -run="TestNone" github.com/Trishvan/VoltGrad/voltgrad -benchmem
+go test -bench="Benchmark" -run="TestNone" ./voltgrad/test -benchmem
+go test -bench="Train" -run="TestNone" ./experiments/packbench
 ```
 
 ---

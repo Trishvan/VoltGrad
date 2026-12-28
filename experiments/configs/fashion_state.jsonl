@@ -1,0 +1,10 @@
+{"name": "dot-8-8-8", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 1, "qv": 8, "qg": 8}
+{"name": "dot-8-8-8", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 2, "qv": 8, "qg": 8}
+{"name": "dot-8-8-8", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 3, "qv": 8, "qg": 8}
+{"name": "dot-8-8-8", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 4, "qv": 8, "qg": 8}
+{"name": "dot-8-8-8", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 5, "qv": 8, "qg": 8}
+{"name": "dot-8-12-12", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 1, "qv": 12, "qg": 12}
+{"name": "dot-8-12-12", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 2, "qv": 12, "qg": 12}
+{"name": "dot-8-12-12", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 3, "qv": 12, "qg": 12}
+{"name": "dot-8-12-12", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 4, "qv": 12, "qg": 12}
+{"name": "dot-8-12-12", "kind": "int", "rule": "dot", "round": "stoch", "fw": 8, "policy": "dbw", "sat": 0, "lr_q16": 131, "beta_q16": 58982, "epochs": 10, "batch": 64, "hidden": 128, "seed": 5, "qv": 12, "qg": 12}

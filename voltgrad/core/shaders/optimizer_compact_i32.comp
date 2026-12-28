@@ -1,0 +1,127 @@
+#version 450
+
+// Optimizer step on packed weights and packed momentum, updated in place.
+// Pass 0 only measures the widths that the new values need. Pass 1 writes them
+// with atomicXor, so elements that share a 32-bit word can be updated in parallel.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 0) coherent buffer PackedWeights { uint w_words[]; };
+layout(std430, binding = 1) readonly buffer InGrads { int grads[]; };
+layout(std430, binding = 2) coherent buffer PackedVelocities { uint v_words[]; };
+layout(std430, binding = 3) buffer OutMeta { uint meta[]; }; // meta[0]: weight bits, meta[1]: velocity bits
+
+layout(push_constant) uniform PushConstants {
+    uint count;
+    int lr;
+    int beta;
+    uint shift;
+    uint opt_type; // low byte: 0=SGD, 1=Momentum, 2=AdamQ; bit 8: round to nearest
+    int weight_decay;
+    uint w_bits;
+    uint v_bits;
+    uint mode;
+} pc;
+
+bool overflowed = false;
+
+uint bits_needed_32(int v) {
+    uint u = uint(v >= 0 ? v : -(v + 1));
+    return u == 0u ? 2u : uint(findMSB(u) + 2);
+}
+
+int sign_extend(uint raw, uint bits) {
+    uint s = 32u - bits;
+    return int(raw << s) >> s;
+}
+
+int shift64(int hi, uint lo) {
+    if ((pc.opt_type & 256u) != 0u && pc.shift > 0u) {
+        uint c;
+        if (pc.shift <= 32u) {
+            lo = uaddCarry(lo, 1u << (pc.shift - 1u), c);
+            hi += int(c);
+        } else {
+            hi += 1 << (pc.shift - 33u);
+        }
+    }
+    int r;
+    int top;
+    if (pc.shift == 0u) {
+        r = int(lo);
+        top = hi;
+    } else if (pc.shift < 32u) {
+        r = (hi << (32u - pc.shift)) | int(lo >> pc.shift);
+        top = hi >> pc.shift;
+    } else {
+        r = hi >> (pc.shift - 32u);
+        top = hi >> 31;
+    }
+    if (top != (r >> 31)) overflowed = true;
+    return r;
+}
+
+int mul_shift(int a, int b) {
+    int hi, lo;
+    imulExtended(a, b, hi, lo);
+    return shift64(hi, uint(lo));
+}
+
+int sub_checked(int a, int b) {
+    int d = a - b;
+    if (((a ^ b) & (a ^ d)) < 0) overflowed = true;
+    return d;
+}
+
+int momentum(int v, int g) {
+    int one = 1 << pc.shift;
+    int h1, l1, h2, l2;
+    imulExtended(pc.beta, v, h1, l1);
+    imulExtended(one - pc.beta, g, h2, l2);
+    uint c;
+    uint lo = uaddCarry(uint(l1), uint(l2), c);
+    return shift64(h1 + h2 + int(c), lo);
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) return;
+
+    uint wo = i * pc.w_bits, wi = wo >> 5u, ws = wo & 31u;
+    uint wraw = atomicOr(w_words[wi], 0u) >> ws;
+    if (ws + pc.w_bits > 32u) wraw |= atomicOr(w_words[wi + 1u], 0u) << (32u - ws);
+    int w = sign_extend(wraw, pc.w_bits);
+
+    uint opt = pc.opt_type & 255u;
+    int g = grads[i];
+    int v = 0, v0 = 0, step;
+    uint vo = i * pc.v_bits, vi = vo >> 5u, vs = vo & 31u;
+    if (opt == 0u) {
+        step = mul_shift(pc.lr, g);
+    } else {
+        uint vraw = atomicOr(v_words[vi], 0u) >> vs;
+        if (vs + pc.v_bits > 32u) vraw |= atomicOr(v_words[vi + 1u], 0u) << (32u - vs);
+        v0 = sign_extend(vraw, pc.v_bits);
+        v = momentum(v0, g);
+        step = (opt == 1u) ? mul_shift(pc.lr, v) : ((pc.lr * sign(v)) >> 1);
+    }
+    int cur = w;
+    if (pc.weight_decay > 0) cur = sub_checked(cur, mul_shift(pc.weight_decay, cur));
+    int nw = sub_checked(cur, step);
+
+    if (pc.mode == 0u) {
+        atomicMax(meta[0], overflowed ? 33u : bits_needed_32(nw));
+        atomicMax(meta[1], bits_needed_32(v));
+        return;
+    }
+
+    uint wm = pc.w_bits < 32u ? (1u << pc.w_bits) - 1u : 0xFFFFFFFFu;
+    uint dw = (uint(w) ^ uint(nw)) & wm;
+    atomicXor(w_words[wi], dw << ws);
+    if (ws + pc.w_bits > 32u) atomicXor(w_words[wi + 1u], dw >> (32u - ws));
+    if (opt != 0u) {
+        uint vm = pc.v_bits < 32u ? (1u << pc.v_bits) - 1u : 0xFFFFFFFFu;
+        uint dv = (uint(v0) ^ uint(v)) & vm;
+        atomicXor(v_words[vi], dv << vs);
+        if (vs + pc.v_bits > 32u) atomicXor(v_words[vi + 1u], dv >> (32u - vs));
+    }
+}

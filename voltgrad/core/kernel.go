@@ -64,6 +64,12 @@ var matmulBatchedBackwardDwI32SPV []byte
 //go:embed shaders/loss_mse_i32.spv
 var lossMseI32SPV []byte
 
+//go:embed shaders/optimizer_compact_i32.spv
+var optimizerCompactI32SPV []byte
+
+//go:embed shaders/widen_packed_i32.spv
+var widenPackedI32SPV []byte
+
 //go:embed shaders/optimizer_step_i32.spv
 var optimizerStepI32SPV []byte
 

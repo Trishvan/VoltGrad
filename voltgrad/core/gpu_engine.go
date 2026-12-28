@@ -19,6 +19,8 @@ type GpuEngine struct {
 	kernelLossMSE            *ComputeKernel
 	kernelOptimizer          *ComputeKernel
 	kernelRepack             *ComputeKernel
+	kernelOptCompact         *ComputeKernel
+	kernelWiden              *ComputeKernel
 }
 
 // NewGpuEngine compiles all neural-network SPIR-V kernels onto the physical GPU.
@@ -109,8 +111,19 @@ func NewGpuEngine(hw *HardwareContext) (*GpuEngine, error) {
 		return nil, err
 	}
 
+	kOptCompact, err := create("optimizer_compact", optimizerCompactI32SPV, 4, 36)
+	if err != nil {
+		return nil, err
+	}
+	kWiden, err := create("widen_packed", widenPackedI32SPV, 2, 12)
+	if err != nil {
+		return nil, err
+	}
+
 	return &GpuEngine{
 		hw:                       hw,
+		kernelOptCompact:         kOptCompact,
+		kernelWiden:              kWiden,
 		kernelMatMulFwd:          kFwd,
 		kernelMatMulBwdDx:        kBwdDx,
 		kernelMatMulBwdDw:        kBwdDw,
@@ -1464,6 +1477,71 @@ func (e *GpuEngine) OptimizerStepResident(bufWeights, bufGrads, bufVels, bufPack
 	return targetBitWidth, nil
 }
 
+// OptimizerStepCompact updates packed weights and packed momentum in place.
+// It allocates only when a tensor widens. Weights must fit in 32 bits.
+func (e *GpuEngine) OptimizerStepCompact(pt *PersistentGpuTensor, config OptimizerConfig) (int, error) {
+	n, kw := pt.tensor.Len(), pt.tensor.BitWidth()
+	if n == 0 {
+		return kw, nil
+	}
+	bufMeta, err := e.hw.GetPooledBuffer(8)
+	if err != nil {
+		return kw, err
+	}
+	defer bufMeta.Release()
+	bufMeta.Clear()
+
+	dispatch := func(pass int) error {
+		push := [9]int32{int32(n), config.LearningRateQ16, config.MomentumBeta, int32(config.FractionalBits),
+			int32(config.Type) | int32(config.Rounding)<<8, config.WeightDecayQ16, int32(kw), int32(pt.velBits), int32(pass)}
+		return e.kernelOptCompact.Dispatch([]*GpuBuffer{pt.bufPacked, pt.bufGrad, pt.bufVel, bufMeta},
+			unsafe.Pointer(&push[0]), 36, uint32((n+63)/64))
+	}
+	if err := dispatch(0); err != nil {
+		return kw, fmt.Errorf("compact optimizer measure pass failed: %w", err)
+	}
+	meta, err := bufMeta.ReadUint32(2)
+	if err != nil {
+		return kw, err
+	}
+	if meta[0] > 32 {
+		return kw, fmt.Errorf("an update needs more than 32 bits, which a compact tensor cannot hold; use the 64-bit path")
+	}
+	if need := int(meta[0]); need > kw {
+		if err := e.widenPacked(&pt.bufPacked, n, kw, need); err != nil {
+			return kw, err
+		}
+		kw = need
+	}
+	if need := int(meta[1]); config.Type != OptimizerSGD && need > pt.velBits {
+		if err := e.widenPacked(&pt.bufVel, n, pt.velBits, need); err != nil {
+			return kw, err
+		}
+		pt.velBits = need
+	}
+	if err := dispatch(1); err != nil {
+		return kw, fmt.Errorf("compact optimizer update pass failed: %w", err)
+	}
+	return kw, nil
+}
+
+// widenPacked replaces *buf with a copy at a larger width and frees the old buffer.
+func (e *GpuEngine) widenPacked(buf **GpuBuffer, n, from, to int) error {
+	nb, err := e.hw.CreateHostCoherentBuffer(packedBytes(n, to))
+	if err != nil {
+		return err
+	}
+	nb.Clear()
+	push := [3]uint32{uint32(n), uint32(from), uint32(to)}
+	if err := e.kernelWiden.Dispatch([]*GpuBuffer{*buf, nb}, unsafe.Pointer(&push[0]), 12, uint32((n+63)/64)); err != nil {
+		nb.Free()
+		return fmt.Errorf("widening %d -> %d bits failed: %w", from, to, err)
+	}
+	(*buf).Free()
+	*buf = nb
+	return nil
+}
+
 // Close terminates all compute kernels and returns any errors encountered during teardown.
 func (e *GpuEngine) Close() error {
 	var errs []error
@@ -1486,6 +1564,8 @@ func (e *GpuEngine) Close() error {
 	closeKernel(&e.kernelLossMSE)
 	closeKernel(&e.kernelOptimizer)
 	closeKernel(&e.kernelRepack)
+	closeKernel(&e.kernelOptCompact)
+	closeKernel(&e.kernelWiden)
 	if len(errs) > 0 {
 		return fmt.Errorf("errors closing compute kernels: %v", errs)
 	}
