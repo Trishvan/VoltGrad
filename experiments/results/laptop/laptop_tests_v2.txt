@@ -1,0 +1,214 @@
+=== RUN   TestBufferPoolReuseAndClear
+    buffer_pool_test.go:84: >>> BufferPool reuse, capacity bucketing, and clearing verified! <<<
+--- PASS: TestBufferPoolReuseAndClear (0.20s)
+=== RUN   TestBufferDoubleReleaseAndLifecycleSafety
+    buffer_pool_test.go:152: >>> Buffer Double-Release and Lifecycle Safety VERIFIED! <<<
+--- PASS: TestBufferDoubleReleaseAndLifecycleSafety (0.10s)
+=== RUN   TestBufferActiveSizeBounds
+    buffer_pool_test.go:224: >>> Buffer Active-Size Bounds Safety VERIFIED! <<<
+--- PASS: TestBufferActiveSizeBounds (0.12s)
+=== RUN   TestBufferPoolFreeAfterReleaseSafety
+    buffer_pool_test.go:292: >>> BufferPool Free-After-Release Safety VERIFIED! <<<
+--- PASS: TestBufferPoolFreeAfterReleaseSafety (0.10s)
+=== RUN   TestBufferUseAfterReleaseFails
+    buffer_pool_test.go:348: >>> Buffer Use-After-Release Safety VERIFIED! <<<
+--- PASS: TestBufferUseAfterReleaseFails (0.11s)
+=== RUN   TestBufferPoolClearConcurrentReleaseSafety
+    buffer_pool_test.go:395: >>> BufferPool Concurrent Clear and Release Safety VERIFIED! <<<
+--- PASS: TestBufferPoolClearConcurrentReleaseSafety (0.12s)
+=== RUN   TestHardwareContextCloseIdlesBeforeBufferClear
+    buffer_pool_test.go:437: >>> HardwareContext Close Device Idle and Pool Clear Safety VERIFIED! <<<
+--- PASS: TestHardwareContextCloseIdlesBeforeBufferClear (0.11s)
+=== RUN   TestPackUnpackRange
+--- PASS: TestPackUnpackRange (0.00s)
+=== RUN   TestBatchedCPUEqualsPerSample
+--- PASS: TestBatchedCPUEqualsPerSample (0.00s)
+=== RUN   TestCompactOptimizerParity
+    compact_test.go:152: trial 0: 22504 -> 30004 bytes, int32 training state would be 60000
+    compact_test.go:152: trial 1: 22504 -> 36876 bytes, int32 training state would be 60000
+    compact_test.go:152: trial 2: 22504 -> 40004 bytes, int32 training state would be 60000
+    compact_test.go:152: trial 3: 22504 -> 30004 bytes, int32 training state would be 60000
+    compact_test.go:152: trial 4: 22504 -> 36876 bytes, int32 training state would be 60000
+    compact_test.go:152: trial 5: 22504 -> 40004 bytes, int32 training state would be 60000
+--- PASS: TestCompactOptimizerParity (0.49s)
+=== RUN   TestShaderInt64Validation
+    correctness_test.go:24: >>> shaderInt64 is successfully queried, enabled, and validated on physical GPU! <<<
+--- PASS: TestShaderInt64Validation (0.11s)
+=== RUN   Test64BitDBWCorrectness
+    correctness_test.go:66: >>> 64-bit Dynamic Bit Widening (DBW) correctness verified! <<<
+--- PASS: Test64BitDBWCorrectness (0.00s)
+=== RUN   TestTensorBitWidthMonotonicity
+    correctness_test.go:129: >>> Tensor Bit-Width Monotonicity (ADR-0001) successfully verified! <<<
+--- PASS: TestTensorBitWidthMonotonicity (0.00s)
+=== RUN   TestOverflowAndBoundaryConditions
+    correctness_test.go:181: >>> Overflow and boundary conditions verified across all bit-widths! <<<
+--- PASS: TestOverflowAndBoundaryConditions (0.00s)
+=== RUN   TestGPUCPUOptimizerDiscrepancies
+    correctness_test.go:267: >>> GPU and CPU optimizer parity verified across SGD, Momentum, Adam-Q, and Weight Decay! <<<
+--- PASS: TestGPUCPUOptimizerDiscrepancies (0.35s)
+=== RUN   TestFull64BitGPUDBWOptimizer
+    correctness_test.go:355: >>> Full 64-bit GPU DBW parameter & velocity updates verified bit-for-bit with CPU! <<<
+--- PASS: TestFull64BitGPUDBWOptimizer (0.33s)
+=== RUN   TestRandomizedGPUCPUParity
+    correctness_test.go:437: >>> Randomized GPU/CPU parity verified across all randomized trials! <<<
+--- PASS: TestRandomizedGPUCPUParity (0.33s)
+=== RUN   TestFull64BitMatMulForwardBackwardParity
+    correctness_test.go:527: >>> Full 64-bit MatMul Forward & Backward parity verified bit-for-bit! <<<
+--- PASS: TestFull64BitMatMulForwardBackwardParity (0.34s)
+=== RUN   TestRandomizedMatMulForwardBackwardParity
+    correctness_test.go:628: >>> Randomized 2..64-bit MatMul Forward & Backward parity verified! <<<
+--- PASS: TestRandomizedMatMulForwardBackwardParity (0.33s)
+=== RUN   TestRandomizedDBWRepackParity
+    correctness_test.go:712: >>> Randomized DBW Repack parity verified across all widths 2..64! <<<
+--- PASS: TestRandomizedDBWRepackParity (0.35s)
+=== RUN   TestTrainerConfigValidation
+    correctness_test.go:759: >>> Trainer configuration validation verified! <<<
+--- PASS: TestTrainerConfigValidation (0.00s)
+=== RUN   TestMatMulBackwardInputValidation
+    correctness_test.go:820: >>> MatMulBackward input validation verified! <<<
+--- PASS: TestMatMulBackwardInputValidation (0.33s)
+=== RUN   Test32BitExecutionPathDeviceInitialization
+    dual_path_test.go:42: Successfully verified 32-bit execution path initialization on Intel(R) Iris(R) Xe Graphics
+--- PASS: Test32BitExecutionPathDeviceInitialization (0.30s)
+=== RUN   Test32BitExecutionPathEnvVarOverride
+--- PASS: Test32BitExecutionPathEnvVarOverride (0.11s)
+=== RUN   Test32BitPathGEMMParity
+=== RUN   Test32BitPathGEMMParity/2-bit
+=== RUN   Test32BitPathGEMMParity/3-bit
+=== RUN   Test32BitPathGEMMParity/4-bit
+=== RUN   Test32BitPathGEMMParity/8-bit
+=== RUN   Test32BitPathGEMMParity/12-bit
+=== RUN   Test32BitPathGEMMParity/16-bit
+=== RUN   Test32BitPathGEMMParity/24-bit
+=== RUN   Test32BitPathGEMMParity/32-bit
+--- PASS: Test32BitPathGEMMParity (0.30s)
+    --- PASS: Test32BitPathGEMMParity/2-bit (0.00s)
+    --- PASS: Test32BitPathGEMMParity/3-bit (0.00s)
+    --- PASS: Test32BitPathGEMMParity/4-bit (0.00s)
+    --- PASS: Test32BitPathGEMMParity/8-bit (0.00s)
+    --- PASS: Test32BitPathGEMMParity/12-bit (0.00s)
+    --- PASS: Test32BitPathGEMMParity/16-bit (0.00s)
+    --- PASS: Test32BitPathGEMMParity/24-bit (0.00s)
+    --- PASS: Test32BitPathGEMMParity/32-bit (0.00s)
+=== RUN   Test32BitPathBatchedGEMMParity
+--- PASS: Test32BitPathBatchedGEMMParity (0.30s)
+=== RUN   Test32BitPathBackwardParity
+--- PASS: Test32BitPathBackwardParity (0.29s)
+=== RUN   Test32BitPathMSELossParity
+--- PASS: Test32BitPathMSELossParity (0.30s)
+=== RUN   Test32BitPathDBWPrecisionGracefulFallback
+    dual_path_test.go:379: >>> Verified graceful CPU fallback for >32-bit tensors on 32-bit GPU engine! <<<
+--- PASS: Test32BitPathDBWPrecisionGracefulFallback (0.30s)
+=== RUN   TestPersistentTensor32BitVs64BitMemoryFootprint
+    dual_path_test.go:408: 32-bit persistent tensor allocated 4096 bytes/buffer (16384 bytes total across 4 buffers)
+    dual_path_test.go:437: >>> 32-bit execution path achieves exactly 50% VRAM capacity reduction (4 vs 8 bytes/element) <<<
+--- PASS: TestPersistentTensor32BitVs64BitMemoryFootprint (0.13s)
+=== RUN   Test32BitOptimizerParity
+=== RUN   Test32BitOptimizerParity/OptType-0
+=== RUN   Test32BitOptimizerParity/OptType-1
+=== RUN   Test32BitOptimizerParity/OptType-2
+--- PASS: Test32BitOptimizerParity (0.31s)
+    --- PASS: Test32BitOptimizerParity/OptType-0 (0.00s)
+    --- PASS: Test32BitOptimizerParity/OptType-1 (0.00s)
+    --- PASS: Test32BitOptimizerParity/OptType-2 (0.00s)
+=== RUN   Test32BitResidentPipelineEndToEnd
+    dual_path_test.go:586: Final 32-bit resident step completed with loss=1, weight bit-width=4
+--- PASS: Test32BitResidentPipelineEndToEnd (0.30s)
+=== RUN   TestGPUMatMulLinearLayer
+    gpu_features_test.go:58: Forward Pass: CPU = [178 -119 75], GPU = [178 -119 75]
+    gpu_features_test.go:85: Backward dX: CPU = [2 -19 16 -8], GPU = [2 -19 16 -8]
+    gpu_features_test.go:98: >>> GPU Matrix Multiplication for LinearLayer VERIFIED 100% BIT-FOR-BIT! <<<
+--- PASS: TestGPUMatMulLinearLayer (0.33s)
+=== RUN   TestGPUOptimizerWithDBW
+    gpu_features_test.go:157: Initial bit width: 2, New bit width after GPU DBW: 13
+    gpu_features_test.go:165: Weights: CPU = [329 -656 1311 -2622], GPU = [329 -656 1311 -2622]
+    gpu_features_test.go:172: Velocities: CPU = [-6554 13108 -26216 52432], GPU = [-6554 13108 -26216 52432]
+    gpu_features_test.go:177: >>> GPU Optimizer with Dynamic Bit Widening (DBW) VERIFIED 100% BIT-FOR-BIT! <<<
+--- PASS: TestGPUOptimizerWithDBW (0.33s)
+=== RUN   TestBatchedGEMMForwardParity
+    gpu_performance_test.go:103: >>> Batched GEMM forward pass parity verified bit-for-bit across all batch sizes! <<<
+--- PASS: TestBatchedGEMMForwardParity (0.35s)
+=== RUN   TestBatchedGEMMBackwardParity
+    gpu_performance_test.go:198: >>> Batched GEMM backward pass parity verified bit-for-bit across all batch sizes! <<<
+--- PASS: TestBatchedGEMMBackwardParity (0.35s)
+=== RUN   TestGPUActivationParity
+    gpu_performance_test.go:244: >>> GPU ReLU forward & backward parity verified bit-for-bit! <<<
+--- PASS: TestGPUActivationParity (0.32s)
+=== RUN   TestGPUMSELossParity
+    gpu_performance_test.go:283: >>> GPU MSE Loss & reduction parity verified bit-for-bit with CPU! <<<
+--- PASS: TestGPUMSELossParity (0.32s)
+=== RUN   TestDeviceCapabilityReport
+    gpu_performance_test.go:303: Device HasShaderInt64: true | Is64BitExecution: true
+    gpu_performance_test.go:309: 
+        === Vulkan Device Capability Telemetry ===
+        Vulkan Device: Intel(R) Iris(R) Xe Graphics (Integrated GPU)
+        Vendor: Intel [0x8086] | DeviceID: 0x9A49
+        Vulkan API: 1.4.323 | Driver Version: 0.405.2989
+        Hardware 64-bit Shader Integers (shaderInt64): true
+        Active Execution Path: 64-bit Native (Max GPU Width: 64-bit)
+        Timestamp Period: 52.08 ns/tick
+        Memory Heaps (1 total):
+          - Heap 0: 8074 MB [Device Local (VRAM)]
+        Total VRAM: 8074 MB | Total Host-Visible Memory: 0 MB
+--- PASS: TestDeviceCapabilityReport (0.10s)
+=== RUN   TestAsyncDispatchAndProfiling
+    gpu_performance_test.go:389: >>> GPU Asynchronous Dispatch and Timestamp Profiling VERIFIED! Duration: 12.499µs <<<
+--- PASS: TestAsyncDispatchAndProfiling (0.32s)
+=== RUN   TestPersistentGpuTensorLifecycle
+    gpu_performance_test.go:437: >>> Persistent GPU Tensor Lifecycle and Host Synchronization VERIFIED! <<<
+--- PASS: TestPersistentGpuTensorLifecycle (0.10s)
+=== RUN   TestDeviceTimestampPeriod
+    gpu_performance_test.go:456: >>> Vulkan Hardware Timestamp Period Verified: 52.08 ns/tick <<<
+--- PASS: TestDeviceTimestampPeriod (0.10s)
+=== RUN   TestConcurrentAsyncAndProfiledDispatchSafety
+    gpu_performance_test.go:561: >>> Concurrent Asynchronous and Profiled Dispatch Safety VERIFIED! <<<
+--- PASS: TestConcurrentAsyncAndProfiledDispatchSafety (0.34s)
+=== RUN   TestComputeKernelCloseUnderInFlightCompletion
+    gpu_performance_test.go:614: >>> ComputeKernel Close Under In-Flight Completion VERIFIED! <<<
+--- PASS: TestComputeKernelCloseUnderInFlightCompletion (0.11s)
+=== RUN   TestVulkanTrainingPipelineWithDBW
+    pipeline_test.go:215: Initial Parameter Bit-Widths: [18 2 18 2]
+========================================================================
+   VULKAN TRAINING PIPELINE â€” Adaptive, Vendor-Neutral GPU Computing for Go
+========================================================================
+ GPU Device: Intel(R) Iris(R) Xe Graphics (Integrated GPU) [Intel]
+ Driver: 0.405.2989 | Vulkan API: 1.4.323 | Total VRAM: 8074 MB
+ Model Architecture: Example2LayerMLP_4x8x2
+ Samples: 64, Batch Size: 16, Epochs: 5
+ Dynamic Bit Widening (DBW): ACTIVE
+========================================================================
+
+Epoch  1/ 5 | Loss:  21446 | Time:  16.51ms | Bit-Widths: [18 16 18 16]  <-- [DBW Event: 6 expansions]
+Epoch  2/ 5 | Loss:  12046 | Time:   9.61ms | Bit-Widths: [18 16 18 16]
+Epoch  3/ 5 | Loss:   7427 | Time:   8.30ms | Bit-Widths: [18 16 18 17]  <-- [DBW Event: 1 expansions]
+Epoch  4/ 5 | Loss:   4377 | Time:   9.24ms | Bit-Widths: [18 16 18 17]
+Epoch  5/ 5 | Loss:   2800 | Time:  10.15ms | Bit-Widths: [18 16 18 17]
+    pipeline_test.go:229: Final Parameter Bit-Widths after DBW: [18 16 18 17]
+    pipeline_test.go:235: Tensor 1 auto-widened from 2 bits -> 16 bits
+    pipeline_test.go:235: Tensor 3 auto-widened from 2 bits -> 17 bits
+    pipeline_test.go:246: Loss Convergence: Epoch 1 = 21446 -> Epoch 5 = 2800
+
+>>> TEST PASSED: Vulkan portable training pipeline successfully trained custom model architecture with Dynamic Bit Widening! <<<
+--- PASS: TestVulkanTrainingPipelineWithDBW (0.37s)
+=== RUN   TestTrainingPipelinePersistentWeightsParity
+    pipeline_test.go:360: >>> Persistent GPU Training Pipeline & CPU Reference: 100% BIT-FOR-BIT IDENTICAL! <<<
+--- PASS: TestTrainingPipelinePersistentWeightsParity (0.35s)
+=== RUN   TestPersistentTrainingPipelineDBWApproaching64Bits
+    pipeline_test.go:457: Parameter 0 final bit width: GPU=22, CPU=22
+    pipeline_test.go:457: Parameter 1 final bit width: GPU=19, CPU=19
+    pipeline_test.go:457: Parameter 2 final bit width: GPU=20, CPU=20
+    pipeline_test.go:457: Parameter 3 final bit width: GPU=39, CPU=39
+    pipeline_test.go:484: >>> Multi-Epoch High-Width DBW Persistent Training Verified: Max Width = 39 bits, 100% CPU/GPU Bit-for-Bit Parity! <<<
+--- PASS: TestPersistentTrainingPipelineDBWApproaching64Bits (0.40s)
+=== RUN   TestNearestRoundingStopsMomentumDrift
+--- PASS: TestNearestRoundingStopsMomentumDrift (0.00s)
+=== RUN   TestNearestRoundingParity
+--- PASS: TestNearestRoundingParity (0.66s)
+=== RUN   Test32BitPathCrossingWidth32
+--- PASS: Test32BitPathCrossingWidth32 (0.30s)
+PASS
+ok  	github.com/Trishvan/VoltGrad/voltgrad/test	12.279s
+=== RUN   TestInt32BaselineIsTheSameModel
+--- PASS: TestInt32BaselineIsTheSameModel (0.08s)
+PASS
+ok  	github.com/Trishvan/VoltGrad/experiments/packbench	0.665s

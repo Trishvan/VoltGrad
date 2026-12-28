@@ -1,0 +1,17 @@
+float32 -kind 1
+dbw-q16 -fw 16 -qv 32 -qg 32 -round 1
+dbw-8-8-8 -fw 8 -qv 8 -qg 8 -round 2
+dfxp8 -kind 3 -wbits 8 -fbits 8 -qv 8 -qg 8 -round 2
+dfxp12 -kind 3 -wbits 12 -fbits 10 -qv 8 -qg 8 -round 2
+apt -kind 4 -tmin 6
+qat8 -kind 2 -wbits 8
+clip-8-8-8 -fw 8 -qv 8 -qg 8 -round 2 -sat 8 -vsat 8
+dot-nearest-16 -fw 16 -qv 16 -qg 16 -round 1
+prodfloor-nearest -fw 16 -qv 16 -prodfloor 1 -round 1
+floor -fw 16 -qv 16 -prodfloor 1 -round 0
+nearest-8-8-8 -fw 8 -qv 8 -qg 8 -round 1
+dbw-6-6-6 -fw 6 -qv 6 -qg 6 -round 2
+sat12-q16 -fw 16 -qv 32 -qg 32 -round 1 -sat 12
+sat14-q16 -fw 16 -qv 32 -qg 32 -round 1 -sat 14
+apt-fast -kind 4 -tmin 6 -aptevery 39
+dbw-11-8-8 -fw 11 -qv 8 -qg 8 -round 2

@@ -34,6 +34,8 @@ type PersistentGpuTensor struct {
 	bufGrad   *GpuBuffer
 	bufVel    *GpuBuffer
 	isDirty   bool
+	compact   bool // packed weights and momentum, no unpacked copy
+	velBits   int  // momentum width of a compact tensor
 	mu        sync.RWMutex
 }
 
@@ -60,6 +62,58 @@ func NewPersistentGpuTensor(hw *HardwareContext, t *DynamicBitTensor) (*Persiste
 	}
 
 	return pt, nil
+}
+
+// NewCompactGpuTensor keeps weights and momentum packed at their current widths and
+// holds no unpacked copy, so a parameter takes k_w + k_v + 32 bits instead of 128.
+// It needs the 32-bit execution path, whose gradient buffers are 32 bits wide.
+func NewCompactGpuTensor(hw *HardwareContext, t *DynamicBitTensor) (*PersistentGpuTensor, error) {
+	if hw == nil || t == nil {
+		return nil, fmt.Errorf("hardware context and tensor cannot be nil")
+	}
+	if hw.Is64Bit() {
+		return nil, fmt.Errorf("compact tensors need the 32-bit execution path (HardwareOptions.Force32Bit)")
+	}
+	if t.BitWidth() > 32 {
+		return nil, fmt.Errorf("compact tensors hold at most 32 bits, got %d", t.BitWidth())
+	}
+	pt := &PersistentGpuTensor{hw: hw, tensor: t, compact: true, velBits: 2}
+	for _, a := range []struct {
+		buf  **GpuBuffer
+		size uint64
+	}{{&pt.bufPacked, packedBytes(t.Len(), t.BitWidth())}, {&pt.bufVel, packedBytes(t.Len(), 2)}, {&pt.bufGrad, packedBytes(t.Len(), 32)}} {
+		b, err := hw.CreateHostCoherentBuffer(a.size)
+		if err != nil {
+			pt.Free()
+			return nil, fmt.Errorf("failed allocating compact tensor: %w", err)
+		}
+		b.Clear()
+		*a.buf = b
+	}
+	if err := pt.bufPacked.WriteUint32(t.Words()); err != nil {
+		pt.Free()
+		return nil, err
+	}
+	return pt, nil
+}
+
+// packedBytes is the size of n packed k-bit values in whole 32-bit words.
+func packedBytes(n, k int) uint64 { return uint64(max((n*k+31)/32, 1)) * 4 }
+
+// IsCompact reports whether the tensor uses the compact layout.
+func (pt *PersistentGpuTensor) IsCompact() bool { return pt.compact }
+
+// DeviceBytes returns the memory that the tensor's GPU buffers occupy.
+func (pt *PersistentGpuTensor) DeviceBytes() uint64 {
+	pt.mu.RLock()
+	defer pt.mu.RUnlock()
+	var s uint64
+	for _, b := range []*GpuBuffer{pt.bufPacked, pt.bufInt64, pt.bufGrad, pt.bufVel} {
+		if b != nil {
+			s += b.Capacity()
+		}
+	}
+	return s
 }
 
 // Allocate provisions the persistent host-coherent storage buffers on the GPU device.
@@ -164,6 +218,16 @@ func (pt *PersistentGpuTensor) SyncToHost() error {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
 
+	if pt.compact {
+		n := (pt.tensor.Len()*pt.tensor.BitWidth() + 31) / 32
+		words, err := pt.bufPacked.ReadUint32(n)
+		if err != nil {
+			return fmt.Errorf("failed to read back compact GPU tensor: %w", err)
+		}
+		pt.tensor.SetWords(words, pt.tensor.BitWidth())
+		pt.isDirty = false
+		return nil
+	}
 	if pt.bufInt64 == nil {
 		return fmt.Errorf("persistent GPU buffer is not allocated")
 	}
@@ -245,7 +309,7 @@ func (pt *PersistentGpuTensor) BufferVel() *GpuBuffer {
 func (pt *PersistentGpuTensor) IsAllocated() bool {
 	pt.mu.RLock()
 	defer pt.mu.RUnlock()
-	return pt.bufPacked != nil && pt.bufInt64 != nil
+	return pt.bufPacked != nil && (pt.compact || pt.bufInt64 != nil)
 }
 
 // ClearGrad zeroes out the resident GPU gradient buffer.

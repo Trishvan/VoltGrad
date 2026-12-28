@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"math/bits"
 )
 
 // DynamicBitTensor represents an arbitrary bit-width signed integer tensor with Dynamic Bit Widening (DBW).
@@ -159,6 +160,75 @@ func (t *DynamicBitTensor) Set(i int, v int64) {
 	}
 
 	storeBits(t.data, i*t.bitWidth, t.bitWidth, uint64(v))
+}
+
+// UnpackRange decodes len(dst) consecutive elements, starting at element start.
+func (t *DynamicBitTensor) UnpackRange(dst []int64, start int) {
+	if start < 0 || start+len(dst) > t.length {
+		panic(fmt.Sprintf("UnpackRange [%d, %d) out of bounds [0, %d)", start, start+len(dst), t.length))
+	}
+	k, data := t.bitWidth, t.data
+	off, sh := start*k, 64-uint(k)
+	i := 0
+	if k <= 57 { // the field and its bit offset fit in one 64-bit load
+		for ; i < len(dst) && off>>3+8 <= len(data); i++ {
+			dst[i] = int64(binary.LittleEndian.Uint64(data[off>>3:])>>uint(off&7)<<sh) >> sh
+			off += k
+		}
+	}
+	for ; i < len(dst); i++ {
+		dst[i] = signExtend(loadBits(data, off, k), k)
+		off += k
+	}
+}
+
+// PackRange stores src at consecutive elements, starting at element start, and
+// widens the tensor first if any value needs it.
+func (t *DynamicBitTensor) PackRange(src []int64, start int) {
+	if start < 0 || start+len(src) > t.length {
+		panic(fmt.Sprintf("PackRange [%d, %d) out of bounds [0, %d)", start, start+len(src), t.length))
+	}
+	var m uint64
+	for _, v := range src {
+		m |= uint64(v ^ v>>63)
+	}
+	if need := max(bits.Len64(m)+1, 2); need > t.bitWidth {
+		t.Widen(need)
+	}
+	k := t.bitWidth
+	off := start * k
+	if k > 32 {
+		for _, v := range src {
+			storeBits(t.data, off, k, uint64(v))
+			off += k
+		}
+		return
+	}
+	// Collect bits in a 64-bit accumulator and write whole 32-bit words.
+	mask := uint64(1)<<uint(k) - 1
+	data, pos := t.data, off>>3
+	have := uint(off & 7)
+	var acc uint64
+	if have > 0 {
+		acc = uint64(data[pos]) & (1<<have - 1)
+	}
+	for _, v := range src {
+		acc |= (uint64(v) & mask) << have
+		if have += uint(k); have >= 32 {
+			binary.LittleEndian.PutUint32(data[pos:], uint32(acc))
+			acc >>= 32
+			have -= 32
+			pos += 4
+		}
+	}
+	for ; have >= 8; have -= 8 {
+		data[pos] = byte(acc)
+		acc >>= 8
+		pos++
+	}
+	if have > 0 {
+		data[pos] = data[pos]&^(1<<have-1) | byte(acc)
+	}
 }
 
 // SetInt32 writes signed 32-bit integer v at linear index i, auto-widening if needed.

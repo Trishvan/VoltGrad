@@ -1,0 +1,66 @@
+goos: windows
+goarch: amd64
+pkg: github.com/Trishvan/VoltGrad/voltgrad/test
+cpu: 11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+BenchmarkBatchedGEMM-8                               	    3870	    290233 ns/op	   12688 B/op	       6 allocs/op
+BenchmarkBatchedGEMM-8                               	    4134	    284793 ns/op	   12688 B/op	       6 allocs/op
+BenchmarkBatchedGEMM-8                               	    4105	    285432 ns/op	   12688 B/op	       6 allocs/op
+BenchmarkBatchedGEMM-8                               	    3951	    288812 ns/op	   12688 B/op	       6 allocs/op
+BenchmarkBatchedGEMM-8                               	    3951	    283703 ns/op	   12688 B/op	       6 allocs/op
+BenchmarkBatchedGEMMResident-8                       	    4137	    275742 ns/op	    8576 B/op	       4 allocs/op
+BenchmarkBatchedGEMMResident-8                       	    3590	    298801 ns/op	    8576 B/op	       4 allocs/op
+BenchmarkBatchedGEMMResident-8                       	    3760	    300572 ns/op	    8576 B/op	       4 allocs/op
+BenchmarkBatchedGEMMResident-8                       	    4018	    297307 ns/op	    8576 B/op	       4 allocs/op
+BenchmarkBatchedGEMMResident-8                       	    3938	    292878 ns/op	    8576 B/op	       4 allocs/op
+BenchmarkTrainingStepCPU-8                           	  114868	     11495 ns/op	    8520 B/op	      17 allocs/op
+BenchmarkTrainingStepCPU-8                           	  109384	     11283 ns/op	    8520 B/op	      17 allocs/op
+BenchmarkTrainingStepCPU-8                           	  108495	     11205 ns/op	    8520 B/op	      17 allocs/op
+BenchmarkTrainingStepCPU-8                           	  118107	     11893 ns/op	    8520 B/op	      17 allocs/op
+BenchmarkTrainingStepCPU-8                           	   91790	     11251 ns/op	    8520 B/op	      17 allocs/op
+BenchmarkTrainingStepGPUPersistent-8                 	     367	   2917938 ns/op	   11200 B/op	      68 allocs/op
+BenchmarkTrainingStepGPUPersistent-8                 	     380	   2837697 ns/op	   11198 B/op	      68 allocs/op
+BenchmarkTrainingStepGPUPersistent-8                 	     380	   2909253 ns/op	   11198 B/op	      68 allocs/op
+BenchmarkTrainingStepGPUPersistent-8                 	     387	   2917525 ns/op	   11198 B/op	      68 allocs/op
+BenchmarkTrainingStepGPUPersistent-8                 	     404	   2994887 ns/op	   11197 B/op	      68 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_CPU-8             	    1197	    921288 ns/op	   33792 B/op	       2 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_CPU-8             	    1252	    902687 ns/op	   33792 B/op	       2 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_CPU-8             	    1326	    891537 ns/op	   33792 B/op	       2 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_CPU-8             	    1372	    935784 ns/op	   33792 B/op	       2 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_CPU-8             	    1246	    901895 ns/op	   33792 B/op	       2 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Transient-8       	    1305	    907082 ns/op	   49552 B/op	       6 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Transient-8       	    1286	    899359 ns/op	   49552 B/op	       6 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Transient-8       	    1260	    926665 ns/op	   49552 B/op	       6 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Transient-8       	    1302	    902324 ns/op	   49552 B/op	       6 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Transient-8       	    1309	    889405 ns/op	   49552 B/op	       6 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident-8        	    1453	    802002 ns/op	   33152 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident-8        	    1418	    810262 ns/op	   33152 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident-8        	    1437	    817760 ns/op	   33152 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident-8        	    1432	    840327 ns/op	   33152 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident-8        	    1435	    835366 ns/op	   33152 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident_B128-8   	     720	   1440364 ns/op	   65921 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident_B128-8   	     934	   1187610 ns/op	   65920 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident_B128-8   	     907	   1399133 ns/op	   65920 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident_B128-8   	     984	   1208868 ns/op	   65920 B/op	       4 allocs/op
+BenchmarkBatchedGEMM_Large_128x128_Resident_B128-8   	     943	   1192603 ns/op	   65920 B/op	       4 allocs/op
+BenchmarkTrainingStep_LargeModel_CPU-8               	     382	   3108993 ns/op	  337042 B/op	      19 allocs/op
+BenchmarkTrainingStep_LargeModel_CPU-8               	     379	   3123283 ns/op	  337064 B/op	      19 allocs/op
+BenchmarkTrainingStep_LargeModel_CPU-8               	     355	   3207388 ns/op	  337277 B/op	      19 allocs/op
+BenchmarkTrainingStep_LargeModel_CPU-8               	     380	   3173272 ns/op	  337056 B/op	      19 allocs/op
+BenchmarkTrainingStep_LargeModel_CPU-8               	     379	   3156371 ns/op	  337066 B/op	      19 allocs/op
+BenchmarkTrainingStep_LargeModel_GPUPersistent-8     	     214	   5425154 ns/op	  235381 B/op	      67 allocs/op
+BenchmarkTrainingStep_LargeModel_GPUPersistent-8     	     212	   5267068 ns/op	  235386 B/op	      67 allocs/op
+BenchmarkTrainingStep_LargeModel_GPUPersistent-8     	     222	   5439382 ns/op	  235364 B/op	      67 allocs/op
+BenchmarkTrainingStep_LargeModel_GPUPersistent-8     	     214	   5304138 ns/op	  235381 B/op	      67 allocs/op
+BenchmarkTrainingStep_LargeModel_GPUPersistent-8     	     217	   5269018 ns/op	  235376 B/op	      67 allocs/op
+Benchmark32BitBatchedGEMMResident-8                  	    1466	    812772 ns/op	   33152 B/op	       4 allocs/op
+Benchmark32BitBatchedGEMMResident-8                  	    1420	    813010 ns/op	   33152 B/op	       4 allocs/op
+Benchmark32BitBatchedGEMMResident-8                  	    1454	    817770 ns/op	   33152 B/op	       4 allocs/op
+Benchmark32BitBatchedGEMMResident-8                  	    1431	    814036 ns/op	   33152 B/op	       4 allocs/op
+Benchmark32BitBatchedGEMMResident-8                  	    1474	    804620 ns/op	   33152 B/op	       4 allocs/op
+Benchmark32BitTrainingStepResident-8                 	     303	   3668183 ns/op	  116150 B/op	      67 allocs/op
+Benchmark32BitTrainingStepResident-8                 	     306	   3737550 ns/op	  116150 B/op	      67 allocs/op
+Benchmark32BitTrainingStepResident-8                 	     304	   3749770 ns/op	  116151 B/op	      67 allocs/op
+Benchmark32BitTrainingStepResident-8                 	     308	   3716959 ns/op	  116150 B/op	      67 allocs/op
+Benchmark32BitTrainingStepResident-8                 	     303	   4804643 ns/op	  116150 B/op	      67 allocs/op
+PASS
+ok  	github.com/Trishvan/VoltGrad/voltgrad/test	178.586s

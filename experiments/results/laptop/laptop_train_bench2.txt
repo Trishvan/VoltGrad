@@ -1,0 +1,56 @@
+goos: windows
+goarch: amd64
+pkg: github.com/Trishvan/VoltGrad/experiments/packbench
+cpu: 11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz
+BenchmarkTrainCPU/packed/B=1-8         	      60	   4613773 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=1-8         	      60	   4658587 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=1-8         	      60	   4922288 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=1-8         	      60	   4248255 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=1-8         	      60	   4051047 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/int32/B=1-8          	      60	    390973 ns/op
+BenchmarkTrainCPU/int32/B=1-8          	      60	    385297 ns/op
+BenchmarkTrainCPU/int32/B=1-8          	      60	    384680 ns/op
+BenchmarkTrainCPU/int32/B=1-8          	      60	    376900 ns/op
+BenchmarkTrainCPU/int32/B=1-8          	      60	    418707 ns/op
+BenchmarkTrainCPU/packed/B=8-8         	      60	   5583495 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=8-8         	      60	   5609770 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=8-8         	      60	   5373612 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=8-8         	      60	   5519460 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=8-8         	      60	   5741570 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/int32/B=8-8          	      60	   1706090 ns/op
+BenchmarkTrainCPU/int32/B=8-8          	      60	   1613252 ns/op
+BenchmarkTrainCPU/int32/B=8-8          	      60	   1595205 ns/op
+BenchmarkTrainCPU/int32/B=8-8          	      60	   1700795 ns/op
+BenchmarkTrainCPU/int32/B=8-8          	      60	   1832480 ns/op
+BenchmarkTrainCPU/packed/B=64-8        	      60	  14855008 ns/op	        13.00 w-bits
+BenchmarkTrainCPU/packed/B=64-8        	      60	  15599613 ns/op	        14.00 w-bits
+BenchmarkTrainCPU/packed/B=64-8        	      60	  15075075 ns/op	        14.00 w-bits
+BenchmarkTrainCPU/packed/B=64-8        	      60	  15524995 ns/op	        14.00 w-bits
+BenchmarkTrainCPU/packed/B=64-8        	      60	  16026675 ns/op	        14.00 w-bits
+BenchmarkTrainCPU/int32/B=64-8         	      60	  10288493 ns/op
+BenchmarkTrainCPU/int32/B=64-8         	      60	  11362725 ns/op
+BenchmarkTrainCPU/int32/B=64-8         	      60	  10915220 ns/op
+BenchmarkTrainCPU/int32/B=64-8         	      60	  10888280 ns/op
+BenchmarkTrainCPU/int32/B=64-8         	      60	  10972202 ns/op
+BenchmarkTrainGPU/standard/hidden=128-8         	      60	   9835107 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=128-8         	      60	   9071242 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=128-8         	      60	   6946537 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=128-8         	      60	   7383705 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=128-8         	      60	   7581997 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/compact/hidden=128-8          	      60	   9497820 ns/op	        61.05 bits/param
+BenchmarkTrainGPU/compact/hidden=128-8          	      60	   7481263 ns/op	        62.04 bits/param
+BenchmarkTrainGPU/compact/hidden=128-8          	      60	   7455507 ns/op	        62.04 bits/param
+BenchmarkTrainGPU/compact/hidden=128-8          	      60	   8051207 ns/op	        62.04 bits/param
+BenchmarkTrainGPU/compact/hidden=128-8          	      60	   9553393 ns/op	        62.04 bits/param
+BenchmarkTrainGPU/standard/hidden=1024-8        	      60	  40101973 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=1024-8        	      60	  38191335 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=1024-8        	      60	  37668498 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=1024-8        	      60	  38149958 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/standard/hidden=1024-8        	      60	  38594345 ns/op	       128.0 bits/param
+BenchmarkTrainGPU/compact/hidden=1024-8         	      60	  41281485 ns/op	        60.06 bits/param
+BenchmarkTrainGPU/compact/hidden=1024-8         	      60	  42024108 ns/op	        60.06 bits/param
+BenchmarkTrainGPU/compact/hidden=1024-8         	      60	  40546512 ns/op	        60.06 bits/param
+BenchmarkTrainGPU/compact/hidden=1024-8         	      60	  41734217 ns/op	        60.06 bits/param
+BenchmarkTrainGPU/compact/hidden=1024-8         	      60	  41421117 ns/op	        60.06 bits/param
+PASS
+ok  	github.com/Trishvan/VoltGrad/experiments/packbench	42.473s

@@ -1,5 +1,10 @@
 package core
 
+import (
+	"fmt"
+	"math"
+)
+
 // LinearLayer provides a standard parameterized fully-connected layer with weights and optional bias.
 type LinearLayer struct {
 	Name      string
@@ -74,15 +79,27 @@ func (l *LinearLayer) ForwardCtx(ctx *ComputeContext, x []int32, shift uint) ([]
 }
 
 // ForwardBatched computes output for a batch: Y[B, OutDim] = (X[B, InDim] * W^T) >> shift + bias.
+// Each weight row is unpacked once and reused for the whole batch, so the cost of packed
+// storage is divided by the batch size and the scratch space is a single row.
 func (l *LinearLayer) ForwardBatched(x []int32, batchSize int, shift uint) ([]int32, error) {
+	if len(x) < batchSize*l.InDim {
+		return nil, fmt.Errorf("input length %d < batchSize*inDim %d", len(x), batchSize*l.InDim)
+	}
 	out := make([]int32, batchSize*l.OutDim)
-	for b := 0; b < batchSize; b++ {
-		sampleX := x[b*l.InDim : (b+1)*l.InDim]
-		sampleY, err := l.Forward(sampleX, shift)
-		if err != nil {
-			return nil, err
+	row := make([]int64, l.InDim)
+	for r := 0; r < l.OutDim; r++ {
+		l.Weight.UnpackRange(row, r*l.InDim)
+		var bias int64
+		if l.UseBias {
+			bias = l.Bias.Get(r)
 		}
-		copy(out[b*l.OutDim:(b+1)*l.OutDim], sampleY)
+		for b := 0; b < batchSize; b++ {
+			var s int64
+			for c, v := range x[b*l.InDim : (b+1)*l.InDim] {
+				s += row[c] * int64(v)
+			}
+			out[b*l.OutDim+r] = clampInt32(s>>shift + bias)
+		}
 	}
 	return out, nil
 }
@@ -152,19 +169,45 @@ func (l *LinearLayer) BackwardCtx(ctx *ComputeContext, dOut []int32, x []int32, 
 	return l.Backward(dOut, x, shift)
 }
 
-// BackwardBatched calculates gradients across an entire batch on the CPU.
+// BackwardBatched calculates gradients across an entire batch on the CPU. Like
+// ForwardBatched, it unpacks each weight and gradient row once per batch.
 func (l *LinearLayer) BackwardBatched(dOut []int32, x []int32, batchSize int, shift uint) ([]int32, error) {
-	dX := make([]int32, batchSize*l.InDim)
-	for b := 0; b < batchSize; b++ {
-		sampleDOut := dOut[b*l.OutDim : (b+1)*l.OutDim]
-		sampleX := x[b*l.InDim : (b+1)*l.InDim]
-		sampleDX, err := l.Backward(sampleDOut, sampleX, shift)
-		if err != nil {
-			return nil, err
+	if len(dOut) < batchSize*l.OutDim || len(x) < batchSize*l.InDim {
+		return nil, fmt.Errorf("batch of %d needs %d and %d values, got %d and %d",
+			batchSize, batchSize*l.OutDim, batchSize*l.InDim, len(dOut), len(x))
+	}
+	acc := make([]int64, batchSize*l.InDim)
+	row, grad := make([]int64, l.InDim), make([]int64, l.InDim)
+	for r := 0; r < l.OutDim; r++ {
+		l.Weight.UnpackRange(row, r*l.InDim)
+		l.GradW.UnpackRange(grad, r*l.InDim)
+		var bias int64
+		for b := 0; b < batchSize; b++ {
+			d := int64(dOut[b*l.OutDim+r])
+			if d == 0 {
+				continue
+			}
+			bias += d
+			a := acc[b*l.InDim : (b+1)*l.InDim]
+			for c, v := range x[b*l.InDim : (b+1)*l.InDim] {
+				a[c] += d * row[c]
+				grad[c] += (d * int64(v)) >> shift
+			}
 		}
-		copy(dX[b*l.InDim:(b+1)*l.InDim], sampleDX)
+		l.GradW.PackRange(grad, r*l.InDim)
+		if l.UseBias {
+			l.GradBias.Add(r, bias)
+		}
+	}
+	dX := make([]int32, len(acc))
+	for i, v := range acc {
+		dX[i] = clampInt32(v >> shift)
 	}
 	return dX, nil
+}
+
+func clampInt32(v int64) int32 {
+	return int32(min(max(v, math.MinInt32), math.MaxInt32))
 }
 
 // BackwardBatchedCtx calculates gradients using physical GPU batched acceleration when available.
@@ -231,7 +274,17 @@ func (l *LinearLayer) InitWeightsIdentity(scale int32) {
 
 // BindGPU allocates and binds persistent GPU buffers for the layer's weights and biases.
 func (l *LinearLayer) BindGPU(hw *HardwareContext) error {
-	pw, err := NewPersistentGpuTensor(hw, l.Weight)
+	return l.bindGPU(hw, NewPersistentGpuTensor)
+}
+
+// BindGPUCompact is BindGPU with weights and momentum packed on the device. Biases keep
+// the standard layout, because the forward kernels read them unpacked.
+func (l *LinearLayer) BindGPUCompact(hw *HardwareContext) error {
+	return l.bindGPU(hw, NewCompactGpuTensor)
+}
+
+func (l *LinearLayer) bindGPU(hw *HardwareContext, alloc func(*HardwareContext, *DynamicBitTensor) (*PersistentGpuTensor, error)) error {
+	pw, err := alloc(hw, l.Weight)
 	if err != nil {
 		return err
 	}
