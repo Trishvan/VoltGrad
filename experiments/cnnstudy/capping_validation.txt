@@ -1,0 +1,12 @@
+ref -fw 11 -qv 8 -qg 8 -round 2
+tau.01 -fw 11 -qv 8 -qg 8 -round 2 -tau 0.01
+tau.05 -fw 11 -qv 8 -qg 8 -round 2 -tau 0.05
+tau.2 -fw 11 -qv 8 -qg 8 -round 2 -tau 0.2
+tau.5 -fw 11 -qv 8 -qg 8 -round 2 -tau 0.5
+qa4 -fw 11 -qv 8 -qg 8 -round 2 -qa 4
+qa2 -fw 11 -qv 8 -qg 8 -round 2 -qa 2
+qa1 -fw 11 -qv 8 -qg 8 -round 2 -qa 1
+qa0 -fw 11 -qv 8 -qg 8 -round 2 -qa 0
+qa2-cap.1 -fw 11 -qv 8 -qg 8 -round 2 -qa 2 -taua 0.1
+qa4-cap.1 -fw 11 -qv 8 -qg 8 -round 2 -qa 4 -taua 0.1
+both -fw 11 -qv 8 -qg 8 -round 2 -tau 0.05 -qa 2 -taua 0.05

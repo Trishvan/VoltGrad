@@ -76,3 +76,80 @@ The name `optnearest` marks the corrected optimizer used for Table 2; `dbw` and 
 rounding. `configs/lr_*.jsonl` are the learning-rate runs on held-out training data.
 
 The `wide` and `dot` rules and stochastic rounding exist only in the study code, not yet in `voltgrad/core`.
+
+## Sensitivity capping (Section 6.7, Table 9)
+
+`cnnstudy/cnn.c` also implements sensitivity capping. With `-tau t`, weights, momentum and gradient
+sums are clipped, and a tensor widens only when clipping would discard more than a share `t` of
+what it carries. For momentum and gradient sums the share is Σ|x − clip(x)|·|x| over Σ|x|·|x|.
+For weights the clipping error is weighed by |momentum| and compared with the progress of the
+step, Σ|w − clip(w)|·|v| against Σ|Δw|·|v|. As in DBW, widths never shrink. With `-qa q`, activations kept for the backward pass
+are rounded to `q` fractional bits, plus one mask bit for the sign of the ReLU input, and capped by
+the same rule with threshold `-taua`.
+
+```bash
+# the threshold and activation bits were chosen on held-out training images (4 epochs, seed 1)
+while read -r name args; do
+  ./cnn -data cifar-10-batches-bin -epochs 4 -val 1 -os 4 -lr 2097 -seed 1 -name $name $args -out cap_val.jsonl
+done < experiments/cnnstudy/capping_validation.txt
+
+# the published runs: three configurations, seeds 1-3
+while read -r name args; do for s in 1 2 3; do
+  ./cnn -data cifar-10-batches-bin -epochs 10 -os 4 -lr 2097 -seed $s -name $name $args -out cap.jsonl
+done; done < experiments/cnnstudy/capping.txt
+
+python experiments/tables_r3.py --cnn experiments/results/cnn.jsonl cap.jsonl
+```
+
+`results/cnn_capping.jsonl` and `results/cnn_capping_validation.jsonl` are the runs behind Table 9.
+Every record carries the hash of the final weights. The published runs were split between an Intel
+Core i5-1135G7 under Windows and a cloud machine under Linux. Repeating `cap` seed 3 (first run on the
+laptop) and `cap-act` seed 3 (first run in the cloud) from this source on the Linux machine gave the
+same final-weight hash as the published records.
+
+Memory in Table 9 is computed from the stored widths: the training state is the sum of the weight,
+momentum and gradient widths times 70,762 parameters, and the activations are the 29,696 values per
+sample kept for the backward pass, times their width (32 bits in float32, the capped width plus the
+mask bit with `-qa`), plus the 3,072 input bytes, for a batch of 64.
+
+## Transformer with Adam (Section 6.8, Tables 10 and 11)
+
+`txstudy/txstudy.py` trains a byte-level transformer (4 layers, width 128, 4 heads, context 256,
+858,880 parameters) with Adam on FineWeb-Edu. **The forward and backward passes run in float32.**
+After each step, the weights, the gradient and Adam's m and v are rounded stochastically to a
+per-tensor power-of-two grid and stored by one rule (`--rule float|dbw|clip|cap|capu`); the next
+step starts from the stored values. It therefore measures what storing the training state at low
+width costs, not integer arithmetic. Activations stay in float32.
+
+```bash
+pip install numpy pyarrow torch
+# FineWeb-Edu shard sample/10BT/013_00000.parquet from huggingface.co/datasets/HuggingFaceFW/fineweb-edu
+python experiments/txstudy/prepare_fineweb.py 013_00000.parquet fw   # checks the sha256 of all three files
+sh experiments/txstudy/run.sh fw out                                  # 34 runs of 7-17 minutes
+python experiments/tables_r3.py --tx out
+```
+
+`txstudy/runs.txt` lists every run: the tuning runs on `fw_tune.u8`, from which the learning rate
+(8e-3, chosen for float32) and the bit settings were picked, the final runs on `fw_test.u8`, which
+nothing was tuned on, and the memory runs. In the memory runs, every 50 steps each stored tensor is
+packed into a real buffer of its width (two's complement, plus an 8-byte header for its exponent
+and width), unpacked and compared with the stored integers, and the buffer sizes are recorded.
+The bytes that PyTorch keeps for the backward pass of one step are counted with
+`torch.autograd.graph.saved_tensors_hooks`, parameters excluded. The memory runs repeat seed 1 of the
+final runs and reproduce their test loss exactly, so the measurement changes nothing.
+
+`results/txstudy/` holds `tune.jsonl`, `final.jsonl` and `memory.jsonl`. The rule `capu` (capping
+judged on Adam's update m/√v) is reported in Table 10 as a variant that did not work reliably.
+
+## Integer-only transformer (not evaluated)
+
+`itxstudy/itx.py` trains the same kind of transformer, with RMSNorm and ReLU, entirely in integer
+arithmetic: every product is an integer product (checked against 2^53, as in `cnn.c`), and softmax,
+normalization, Adam and gradient clipping use integer operations only. `itxstudy/test_itx.py` checks
+it against int64 arithmetic, against float64 and against finite differences (13 tests, NumPy only).
+A step takes about 7 s on four cores of an i5-1135G7, so we have not trained it to completion and
+the paper reports no result from it.
+
+```bash
+cd experiments/itxstudy && python test_itx.py
+```

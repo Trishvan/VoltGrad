@@ -1,0 +1,3 @@
+cap -fw 11 -qv 8 -qg 8 -round 2 -tau 0.2
+cap-act -fw 11 -qv 8 -qg 8 -round 2 -tau 0.2 -qa 0 -taua 0.05
+fixed-clip -fw 11 -qv 8 -qg 8 -round 2 -sat 9 -vsat 5

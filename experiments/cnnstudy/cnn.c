@@ -35,6 +35,12 @@ static int kind = K_INT, fw = 16, qv = 32, qg = 32, prodfloor = 0, rnd = NEAR, s
            os = 3; // the output layer computes (w.x + b) / 2^os, a plain shift that keeps the squared loss stable
 static i64 lr = 131, beta = 58982;
 static double tmin = 6.0;
+// Sensitivity-gated widening. tau > 0: weights, momentum and gradient sums are clipped, and a
+// tensor widens only when clipping would discard more than a share tau of what it stores.
+// qa >= 0: activations kept for the backward pass are rounded to qa fraction bits, plus one
+// mask bit for the sign of the ReLU input, and capped by the same rule with threshold taua.
+static double tau = 0, taua = 0.01;
+static int qa = -1;
 
 // ---- random numbers
 static u64 rs = 88172645463325252ULL;
@@ -242,7 +248,8 @@ static void down(double *y, int n, int f) {
 
 static void scale(double *y, int n) { if (fixedpt()) down(y, n, os); else for (int i = 0; i < n; i++) y[i] *= ldexp(1, -os); }
 
-static double wmax[NL];
+static double wmax[NL], Sx[NL][26], St[NL];
+static int ca[NL], scount = 0; // activation widths, 24 = no cap yet
 static void forward(int slow) {
   for (int l = 0; l < NL; l++) {
     Layer *t = &L[l]; int pn = PN[l];
@@ -263,7 +270,25 @@ static void forward(int slow) {
 }
 
 static double tmp[1 << 16];
+// replaces the activations that the weight gradients read by their stored low-precision copy
+static void store_activations(void) {
+  static double q[1 << 16];
+  for (int l = 1; l < NL; l++) {
+    Layer *b = &L[l - 1]; int n = b->co * b->N, s = 16 - qa; double cap = ldexp(1, ca[l]) - 1, u = ldexp(1, s);
+    memcpy(q, A[l], 8L * n); down(q, n, s);
+    for (int i = 0; i < n; i++) { double v = q[i]; q[i] = (v > cap ? cap : v) * u; }
+    im2col(&L[l], q, X[l], PN[l]);
+  }
+}
+// first-order loss change if the inputs of layer l were capped at each width
+static void sense(int l, const double *a, const double *d, int n) {
+  for (int i = 0; i < n; i++) if (a[i] > 0) {
+    double g = fabs(d[i]), v = a[i]; St[l] += g * v;
+    for (int c = 1; c < 25; c++) { double e = v - ldexp((double)((1 << c) - 1), 16 - qa); if (e <= 0) break; Sx[l][c] += g * e; }
+  }
+}
 static double backward(int label, int slow) {
+  if (qa >= 0) store_activations();
   double loss = 0, one = fixedpt() ? ONE : 1;
   memset(D[NL - 1], 0, 8L * 10 * PN[NL - 1]);
   for (int r = 0; r < 10; r++) { double e = A[NL][r] - (r == label ? one : 0); loss += e * e / (one * one); scale(&e, 1); D[NL - 1][r * PN[NL - 1]] = e; }
@@ -286,11 +311,13 @@ static double backward(int label, int slow) {
     col2im(t, dX, dA, pn);
     Layer *b = &L[l - 1]; int bn = PN[l - 1];
     down(dA, b->co * b->N, fw);
+    if (qa >= 0 && scount % 16 == 0) sense(l, A[l], dA, b->co * b->N);
     for (int r = 0; r < b->co; r++) {
       double *restrict d = D[l - 1] + r * (long)bn; const double *restrict a = A[l] + r * b->N, *restrict e = dA + r * b->N;
       for (int n = 0; n < b->N; n++) d[n] = a[n] > 0 ? e[n] : 0;
     }
   }
+  scount++;
   return loss;
 }
 
@@ -311,10 +338,29 @@ static void present(void) {
 }
 
 static double wbsum = 0; static long nup = 0;
+static inline i64 clipk(i64 v, int k) { i64 h = ((i64)1 << (k - 1)) - 1; return v > h ? h : v < -h - 1 ? -h - 1 : v; }
+// smallest width >= k at which clipping x loses at most a share tau of sum |x.w|
+static int gate(const i64 *x, const i64 *w, const i64 *ref, int n, int k) {
+  double t = 0; for (int j = 0; j < n; j++) t += fabs((double)ref[j]) * fabs((double)w[j]);
+  for (; k < 40; k++) { double e = 0; for (int j = 0; j < n; j++) { i64 c = clipk(x[j], k); if (c != x[j]) e += fabs((double)(x[j] - c)) * fabs((double)w[j]); } if (e <= tau * t) break; }
+  return k;
+}
+static void update_gated(int i, i64 lrq) {
+  static i64 g[1 << 16], v[1 << 16], w[1 << 16], dw[1 << 16];
+  int n = np[i], gq = i & 1 ? 16 : qg, a = gq > qv ? 0 : qv - gq, b = gq > qv ? gq - qv : 0;
+  for (int j = 0; j < n; j++) g[j] = (i64)G[i][j];
+  gb[i] = gate(g, g, g, n, gb[i]);
+  for (int j = 0; j < n; j++) v[j] = shr(beta * V[i][j] * ((i64)1 << b) + (ONE - beta) * clipk(g[j], gb[i]) * ((i64)1 << a), 16 + b, rnd);
+  vb[i] = gate(v, v, v, n, vb[i]);
+  for (int j = 0; j < n; j++) { v[j] = clipk(v[j], vb[i]); dw[j] = shr(lrq * v[j], 16 + qv - fw, rnd); w[j] = W[i][j] - dw[j]; }
+  wb[i] = gate(w, v, dw, n, wb[i]); // share of the step's first-order progress that clipping would undo
+  for (int j = 0; j < n; j++) { i64 c = clipk(w[j], wb[i]); clips += c != w[j]; W[i][j] = c; V[i][j] = v[j]; }
+}
 static void update(i64 lrq) {
   for (int i = 0; i < 2 * NL; i++) {
     int n = np[i], bias = i & 1;
-    if (kind == K_INT || kind == K_DFXP) {
+    if (tau > 0) update_gated(i, lrq);
+    else if (kind == K_INT || kind == K_DFXP) {
       int gq = bias ? 16 : prodfloor ? 16 : qg;     // fraction bits of the gradient sum
       int a = gq > qv ? 0 : qv - gq, b = gq > qv ? gq - qv : 0;
       int F = kind == K_DFXP ? sc[i] : fw;
@@ -351,6 +397,11 @@ static void update(i64 lrq) {
     wbsum += (double)wb[i] * n;
   }
   ngavg++; nup++;
+  if (qa >= 0) for (int l = 1; l < NL; l++) {
+    if (nup == 1) ca[l] = 1;
+    while (ca[l] < 24 && Sx[l][ca[l]] > taua * St[l]) ca[l]++;
+    memset(Sx[l], 0, sizeof Sx[l]); St[l] = 0;
+  }
 }
 
 // Courbariaux et al.: every 10,000 examples double a scale that overflows too often,
@@ -387,12 +438,15 @@ int main(int argc, char **argv) {
 #define I(n, d) if (!strcmp(k, n)) { d = atoll(v); continue; }
     S("-name", name) S("-out", outf) S("-data", dir)
     I("-kind", kind) I("-fw", fw) I("-qv", qv) I("-qg", qg) I("-prodfloor", prodfloor) I("-round", rnd) I("-sat", sat) I("-vsat", vsat)
-    I("-wbits", wbits) I("-fbits", fbits) I("-epochs", epochs) I("-batch", batch) I("-seed", seed) I("-val", val) I("-lr", lr) I("-verify", verify) I("-os", os) I("-aptevery", aptevery) I("-maxsteps", maxsteps)
+    I("-wbits", wbits) I("-fbits", fbits) I("-epochs", epochs) I("-batch", batch) I("-seed", seed) I("-val", val) I("-lr", lr) I("-verify", verify) I("-os", os) I("-qa", qa) I("-aptevery", aptevery) I("-maxsteps", maxsteps)
     if (!strcmp(k, "-tmin")) { tmin = atof(v); continue; }
+    if (!strcmp(k, "-tau")) { tau = atof(v); continue; }
+    if (!strcmp(k, "-taua")) { taua = atof(v); continue; }
     fprintf(stderr, "unknown option %s\n", k); return 2;
   }
   if (kind == K_DFXP) fw = 16;
   load();
+  for (int l = 0; l < NL; l++) ca[l] = 24;
   is = seed * 7919ULL; rs ^= (u64)seed * 0x9E3779B97F4A7C15ULL; for (int i = 0; i < 20; i++) rnext();
   long total = 0;
   A[0] = calloc(3072 + 8, 8);
@@ -411,6 +465,7 @@ int main(int argc, char **argv) {
         i64 hi = ((i64)1 << (wbits - 1)) - 1; for (int j = 0; j < n; j++) if (W[i][j] > hi) W[i][j] = hi;
       }
       if (kind == K_INT) wb[i] = widthof(W[i], n);
+      if (tau > 0) { wb[i] = gate(W[i], W[i], W[i], n, 2); for (int j = 0; j < n; j++) W[i][j] = clipk(W[i][j], wb[i]); }
     }
   }
   dX = calloc(1 << 18, 8); dA = calloc(1 << 16, 8);
@@ -444,5 +499,6 @@ int main(int argc, char **argv) {
   fprintf(f, "{\"name\":\"%s\",\"kind\":%d,\"fw\":%d,\"qv\":%d,\"qg\":%d,\"prodfloor\":%d,\"round\":%d,\"sat\":%d,\"vsat\":%d,\"wbits\":%d,\"fbits\":%d,\"tmin\":%g,\"os\":%d,\"epochs\":%d,\"batch\":%d,\"seed\":%d,\"val\":%d,\"lr\":%d,\"params\":%ld,\"clips\":%ld,\"avg_w\":%.3f,\"peak_log2\":%.2f,\"hash\":\"%016llx\",\"sec\":%.0f,\"ep\":[%s]",
           name, kind, fw, qv, qg, prodfloor, rnd, sat, vsat, wbits, fbits, tmin, os, epochs, batch, seed, val, (int)lr, total, clips, wbsum / nup / total, log2(peak), (unsigned long long)hash(), (double)(clock() - t0) / CLOCKS_PER_SEC, js);
   for (int q = 0; q < 3; q++) { int *b = q == 0 ? wb : q == 1 ? vb : gb; fprintf(f, ",\"%s\":[", q == 0 ? "wb" : q == 1 ? "vb" : "gb"); for (int i = 0; i < 2 * NL; i++) fprintf(f, "%s%d", i ? "," : "", b[i]); fprintf(f, "]"); }
+  fprintf(f, ",\"tau\":%g,\"taua\":%g,\"qa\":%d,\"act_widths\":[%d,%d,%d,%d]", tau, taua, qa, ca[1], ca[2], ca[3], ca[4]);
   fprintf(f, "}\n"); fclose(f); return 0;
 }
