@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import os
+import sys
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,7 +23,7 @@ T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776}  # t(0.975, n - 1)
 def load(*files):
     R = {}
     for f in files:
-        for line in open(f):
+        for line in open(f, encoding="utf-8"):
             r = json.loads(line)
             if r.get("ep", True):
                 R[r["name"], r["seed"]] = r
@@ -81,7 +82,7 @@ def cnn(files, out):
 
 def cnn_validation(file, out):
     rows = []
-    for line in open(file):
+    for line in open(file, encoding="utf-8"):
         r = json.loads(line)
         e = r["ep"][-1]
         rows.append(dict(name=r["name"], tau=r["tau"], qa=r["qa"], taua=r["taua"], acc=e["acc"] * 100, w=e["w"], v=e["v"], g=e["g"], act_widths=r["act_widths"]))
@@ -112,12 +113,12 @@ def tx(final, tune, memory, out):
         print(f"  {label:34s} {mean(b):.3f} ({min(b):.3f}-{max(b):.3f})  vs float32 {d[0]:+.3f} ± {d[1]:.3f}  per seed {[round(x, 3) for x in per]}  "
               f"w {bits['w']:.1f} g {bits['g']:.1f} m {bits['m']:.1f} v {bits['v']:.1f} = {sum(bits.values()):.1f}")
     out["tx"] = {"rows": rows, "seeds": seeds, "params": R["float", seeds[0]]["params"], "tokens": R["float", seeds[0]]["tokens"]}
-    T = [json.loads(l) for l in open(tune)]
+    T = [json.loads(l) for l in open(tune, encoding="utf-8")]
     print("\nTransformer tuning runs (fw_tune, 5M bytes, seed 1)")
     for r in T:
         print(f"  {r['name']:26s} lr {r['lr']:<7g} held-out {r['val'] / math.log(2):.3f} bits/byte  state bits {r['avg_bits_total']:.1f}")
     out["tx_tune"] = [dict(name=r["name"], lr=r["lr"], bpb=r["val"] / math.log(2), bits=r["avg_bits_total"]) for r in T]
-    M = [json.loads(l) for l in open(memory)]
+    M = [json.loads(l) for l in open(memory, encoding="utf-8")]
     ref = {r["name"]: r for r in M}["float"]
     print("\nTable 11. Transformer, measured packed memory (seed 1)")
     mrows = []
@@ -140,12 +141,14 @@ def main():
     p.add_argument("--tx", default=os.path.join(RES, "txstudy"))
     p.add_argument("--json")
     a = p.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):  # τ and ± may not encode on a Windows console
+        sys.stdout.reconfigure(encoding="utf-8")
     out = {}
     cnn(a.cnn, out)
     cnn_validation(os.path.join(RES, "cnn_capping_validation.jsonl"), out)
     tx(os.path.join(a.tx, "final.jsonl"), os.path.join(a.tx, "tune.jsonl"), os.path.join(a.tx, "memory.jsonl"), out)
     if a.json:
-        json.dump(out, open(a.json, "w"), indent=1)
+        json.dump(out, open(a.json, "w", encoding="utf-8"), indent=1)
 
 
 if __name__ == "__main__":

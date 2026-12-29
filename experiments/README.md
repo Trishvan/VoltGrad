@@ -1,6 +1,41 @@
 # DBW paper experiments
 
-Everything in Sections 5 and 6 of the paper is produced here.
+Everything in Sections 5 and 6 of the paper is produced here. The paper's results use the release
+tagged `paper-v2`.
+
+## Tables in the paper
+
+Every table with results is recomputed from the per-run files in `results/` by one command, without
+running any training:
+
+```bash
+pip install numpy scipy
+python experiments/tables_r2.py     # Tables 2 to 8
+python experiments/tables_r3.py --cnn experiments/results/cnn.jsonl experiments/results/cnn_capping.jsonl \
+                                --tx experiments/results/txstudy   # Tables 9 to 11
+```
+
+| Table | Content | Runs that produce the results | Results used |
+| --- | --- | --- | --- |
+| 1 | Execution paths in VoltGrad | none (describes `voltgrad/core` and the Vulkan paths) | – |
+| 2 | Storage policies, Fashion-MNIST and digits | `dbwstudy` with `configs/fashion.jsonl`, `configs/digits.jsonl` | `fashion.jsonl`, `digits.jsonl` |
+| 3 | Rounding rule, fully connected networks | as Table 2 | `fashion.jsonl`, `digits.jsonl` |
+| 4 | Rounding rule, CIFAR-10 network | `cnn` with `cnnstudy/configs.txt`, seeds 1–3 | `cnn.jsonl` |
+| 5 | Fractional bits, wide rule | as Table 2 | `fashion.jsonl`, `digits.jsonl` |
+| 6 | CIFAR-10 training state | as Table 4 | `cnn.jsonl` |
+| 7 | Training state on Fashion-MNIST | `dbwstudy` with `configs/fashion_state.jsonl`; the momentum widths of the 16-bit and wide-rule rows | `fashion_state.jsonl`, `fashion_momentum_width.jsonl`, `laptop/steps.json` (compact Vulkan row) |
+| 8 | Time and instruction count of one step | `go test -run xxx -bench Train -benchtime 60x -count 5 ./experiments/packbench` on the laptop, twice; `./experiments/mcu/run.sh` | `laptop/steps.json`, `mcu.txt` |
+| 9 | Sensitivity capping on CIFAR-10 | `cnn` with `cnnstudy/capping.txt`, seeds 1–3 (below) | `cnn.jsonl`, `cnn_capping.jsonl` |
+| 10, 11 | Transformer with Adam | `txstudy/run.sh` (below) | `txstudy/final.jsonl`, `txstudy/memory.jsonl` |
+
+`tables_r2.py` also checks Proposition 1 on the stored hashes: DBW and static Q16.16 give the same
+final weights in every paired run. The step times of Table 8 are medians over two sessions of five
+repetitions each on an Intel Core i5-1135G7; `laptop/steps.json` holds all ten values per row, and the
+script checks them against the raw benchmark logs in `results/laptop/`, which hold five of the ten
+values of each row; the log of the other session was not kept. The instruction counts are deterministic: `mcu.txt` is the output of `mcu/run.sh` and
+running it again gives the same numbers.
+
+## Running the experiments
 
 ```bash
 # data: scikit-learn digits (bundled) and Fashion-MNIST (git clone of zalandoresearch/fashion-mnist)

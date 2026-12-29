@@ -1,0 +1,10 @@
+widths needed: weights 15, momentum 16, gradients 18; stored at 16/16/20; different weights after 60 steps: 0
+batch 1 int32    107400 instructions per step
+batch 1 packed   364504 instructions per step
+batch 1 element  382376 instructions per step
+batch 1 float    578664 instructions per step
+batch 8 int32    331016 instructions per step
+batch 8 packed   584560 instructions per step
+batch 8 element  1095296 instructions per step
+batch 8 float    2447632 instructions per step
+state bytes: int32/float 28416, packed 15392
