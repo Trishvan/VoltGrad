@@ -944,11 +944,13 @@ def cotest(a):
     pairs = [(("resnet", "dbw"), ("resnet", "dbw")), (("resnet", "cap"), ("tx", "float")),
              (("tx", "dbw"), ("tx", "dbw")), (("resnet", "float"), ("resnet", "float"))]
     alone = {}
+    print(f"co-run test, {steps} steps a job: 6 jobs alone, then 4 pairs together (about 10 minutes on a T4)", flush=True)
     for pair in pairs:
         for j in pair:
             if j not in alone:
                 subprocess.run(job(*j, "alone"), check=True, stdout=subprocess.DEVNULL, env=env)
                 alone[j] = step_sec(*j, "alone")
+                print(f"  alone: {'-'.join(j):13s} {alone[j] * 1000:5.0f} ms/step", flush=True)
     for i, (x, y) in enumerate(pairs):
         ps = [subprocess.Popen(job(*j, f"co{i}{k}"), stdout=subprocess.DEVNULL, env=env) for k, j in enumerate((x, y))]
         for p in ps:
