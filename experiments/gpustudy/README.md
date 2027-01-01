@@ -39,8 +39,13 @@ on synthetic data and prints the GPU hours each run and the whole plan will take
 ## 2. Full runs on Kaggle
 
 Settings: Accelerator **GPU T4 x2**, Internet **on**. Then **Save Version → Save & Run All**, with
-the notebook's `MODE = "full"`. The queue runs one job per GPU and stops cleanly after 11 hours,
-checkpointing the runs in progress into the version's output (`/kaggle/working/gpustudy`).
+the notebook's `MODE = "full"`. The queue runs up to `PER_GPU` jobs on each GPU (default 2) where
+their memory fits, never more jobs than CPU cores; seed 1 first, and within a seed the job with the
+least time left first. It stops cleanly after 11 hours, checkpointing the runs in progress into the
+version's output (`/kaggle/working/gpustudy`). `cotest` measures whether sharing a GPU pays on your
+hardware; with `PER_GPU = 1` the queue runs one job per GPU. Each result records how many jobs
+shared its GPU when it started, so time-per-step figures for the paper should come from `bench`,
+which runs each job alone.
 
 To continue: in the next version, **Add Input → Your Work → this notebook's output** (its latest
 version), and save and run again. The script copies the earlier results and checkpoints in from
@@ -54,7 +59,8 @@ or `tokens` (tx) in `EXPS` at the top of the script before the first full run, a
 
 ```
 python gpustudy.py selftest | bench | prepare | status | summary
-python gpustudy.py queue --gpus 0,1 --hours 11 [--only resnet]
+python gpustudy.py cotest
+python gpustudy.py queue --gpus 0,1 --hours 11 --per_gpu 2 [--only resnet]
 python gpustudy.py run --exp tx --method dbw --seed 1 [--set tokens=2e6]
 ```
 

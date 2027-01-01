@@ -28,7 +28,8 @@ Commands
              run stopped mid-way and resumed from its checkpoint must end in identical state
   bench      times every method at full size (synthetic data) and projects the GPU hours
   prepare    downloads CIFAR-100 and builds the FineWeb-Edu byte files (sha256 checked)
-  queue      runs the paper's runs, one per GPU, and stops cleanly before --hours run out;
+  cotest     throughput of jobs alone and two at a time on one GPU
+  queue      runs the paper's runs, up to 2 per GPU (shortest first), and stops cleanly before --hours run out;
              run it again (in a new session) and it carries on from the checkpoints
   run        one run: --exp resnet|tx --method NAME --seed N
   status     which runs are done, part done or not started
@@ -83,6 +84,10 @@ METHODS = {
     "tx": {"float": ("float", None), "dbw": ("dbw", "stoch"), "cap": ("cap", "stoch"),
            "clip": ("clip", "stoch"), "adam8": ("bnb", None)},
 }
+if os.environ.get("GS_TEST_TINY"):  # only for testing the queue on tiny models with synthetic data
+    EXPS["resnet"].update(base=8, blocks="1,1,1,1", batch=32, epochs=2, eval_every=1, log_every=4, fake=256)
+    EXPS["tx"].update(layers=2, width=32, heads=2, ctx=32, batch=8, tokens=8 * 32 * 16, warmup=3, eval_every=8,
+                      eval_batches=2, log_every=4, fake=200_000)
 # the runs the paper needs, seed 1 of everything first so that a part-finished plan is usable
 PLAN = [(e, m, s) for s in (1, 2, 3)
         for e, ms in (("tx", ["float", "dbw", "cap", "clip", "adam8"]),
@@ -740,7 +745,8 @@ def train(c, out, data_dir, deadline=None, stop_at=None, quiet=False):
              wall_sec=wall(), sessions=tr.sessions, state_sha256=tr.digest(), log=tr.log,
              env=dict(torch=torch.__version__, python=platform.python_version(),
                       device=torch.cuda.get_device_name() if cuda else platform.processor() or "cpu",
-                      bitsandbytes=_bnb_version(), deterministic=torch.are_deterministic_algorithms_enabled()))
+                      bitsandbytes=_bnb_version(), deterministic=torch.are_deterministic_algorithms_enabled(),
+                      jobs_on_gpu_at_start=int(os.environ.get("GS_COHOST", "1")), per_gpu=int(os.environ.get("GS_PER_GPU", "1"))))
     os.makedirs(os.path.dirname(res), exist_ok=True)
     with open(res + ".tmp", "w") as f:
         json.dump(r, f)
@@ -837,21 +843,45 @@ def status(out, quiet=False):
     return rows
 
 
+# hours per run on one T4 with the GPU to itself (from `bench` on a Colab T4), and the GPU memory
+# a run of each experiment takes, with PyTorch's cache and the CUDA context
+EST_HOURS = {("resnet", "float"): 0.74, ("resnet", "dbw"): 1.85, ("resnet", "floor"): 1.55, ("resnet", "stoch"): 1.76,
+             ("resnet", "cap"): 3.08, ("resnet", "clip"): 2.01, ("resnet", "sgd8"): 0.87, ("tx", "float"): 1.57,
+             ("tx", "dbw"): 1.94, ("tx", "cap"): 2.31, ("tx", "clip"): 1.95, ("tx", "adam8"): 1.59}
+EST_GB = {"resnet": 1.2, "tx": 5.0}
+
+
+def remaining_hours(out, e, m, s):
+    j = os.path.join(out, "ckpt", f"{e}-{m}-s{s}.json")
+    done = json.load(open(j))["step"] / json.load(open(j))["total"] if os.path.exists(j) else 0.0
+    return EST_HOURS[(e, m)] * (1 - done)
+
+
 def queue(a):
+    """runs the plan with up to --per_gpu jobs on each GPU where their memory fits, never more jobs than
+    CPU cores; seed 1 first, and within a seed the job with the least time left first. All jobs are known
+    at the start and none arrive later, so this order is already shortest-remaining-first and no running
+    job is ever interrupted; at the deadline every job checkpoints and resumes in the next session."""
     out, gpus = a.out, [g for g in a.gpus.split(",") if g != ""]
     deadline = time.time() + a.hours * 3600
     import_previous(out)
     only = set(a.only.split(",")) if a.only else None
     plan = [(e, m, s) for e, m, s in PLAN if (only is None or e in only or m in only)
             and not os.path.exists(os.path.join(out, "results", f"{e}-{m}-s{s}.json"))]
-    prepare(a.data, sorted({e for e, _, _ in plan}))
+    plan.sort(key=lambda r: (r[2], remaining_hours(out, *r)))
+    prepare(a.data, sorted({e for e, _, _ in plan if not EXPS[e]["fake"]}))
     os.makedirs(os.path.join(out, "logs"), exist_ok=True)
-    running, failed, beat = {}, [], time.time()
-    print(f"{len(plan)} runs to do on GPUs {gpus}; stopping by {time.strftime('%H:%M', time.localtime(deadline))}", flush=True)
+    gb = {g: torch.cuda.get_device_properties(int(g)).total_memory / 2 ** 30 if torch.cuda.is_available() else 15.0 for g in gpus}
+    cores = a.max_jobs or max(1, os.cpu_count() or 1)
+    slots = min(a.per_gpu * len(gpus), cores)
+    running, failed, beat = [], [], time.time()  # running: (gpu, process, name, exp, log file)
+    print(f"{len(plan)} runs to do on GPUs {gpus}, up to {a.per_gpu} per GPU and {slots} at once ({cores} CPU cores); "
+          f"stopping by {time.strftime('%H:%M', time.localtime(deadline))}", flush=True)
     while True:
-        for g, (pr, name, lf) in list(running.items()):
+        for job in list(running):
+            g, pr, name, e, lf = job
             if pr.poll() is not None:
-                del running[g]
+                running.remove(job)
                 lf.close()
                 code = pr.returncode
                 msg = "done" if code == 0 else "paused, resumes next session" if code == PAUSED else f"FAILED (exit {code})"
@@ -859,21 +889,28 @@ def queue(a):
                 if code not in (0, PAUSED):
                     failed.append(name)
                     print("".join(open(lf.name).readlines()[-15:]), flush=True)
-        for g in [g for g in gpus if g not in running]:
-            if not plan or deadline - time.time() < a.min_start * 60:
+        while plan and len(running) < slots and deadline - time.time() > a.min_start * 60:
+            e, m, s = plan[0]
+            use = {g: [j for j in running if j[0] == g] for g in gpus}
+            free = [g for g in gpus if len(use[g]) < a.per_gpu and
+                    gb[g] - sum(EST_GB[j[3]] for j in use[g]) >= EST_GB[e]]
+            if not free:
                 break
-            e, m, s = plan.pop(0)
+            g = min(free, key=lambda g: (sum(EST_GB[j[3]] for j in use[g]), len(use[g])))  # the emptier GPU
+            plan.pop(0)
             name = f"{e}-{m}-s{s}"
             lf = open(os.path.join(out, "logs", name + ".log"), "a")
             cmd = [sys.executable, os.path.abspath(__file__), "run", "--exp", e, "--method", m, "--seed", str(s),
                    "--out", out, "--data", a.data, "--deadline", str(deadline)]
-            running[g] = (subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=dict(os.environ, CUDA_VISIBLE_DEVICES=g)), name, lf)
-            print(f"{time.strftime('%H:%M')} GPU {g} {name}: started", flush=True)
+            env = dict(os.environ, CUDA_VISIBLE_DEVICES=g, GS_COHOST=str(len(use[g]) + 1), GS_PER_GPU=str(a.per_gpu),
+                       GS_THREADS=str(max(1, (os.cpu_count() or 1) // slots)))
+            running.append((g, subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env), name, e, lf))
+            print(f"{time.strftime('%H:%M')} GPU {g} {name}: started ({len(use[g]) + 1} on this GPU)", flush=True)
         if not running:
             break
         if time.time() - beat > 600:  # every 10 minutes, the last line of each run's log
             beat = time.time()
-            for g, (_, name, lf) in running.items():
+            for g, _, name, _, lf in running:
                 lines = open(lf.name).read().strip().splitlines()
                 print(f"  GPU {g} {name}: {lines[-1][:160] if lines else ''}", flush=True)
         time.sleep(15)
@@ -884,6 +921,45 @@ def queue(a):
             and not os.path.exists(os.path.join(out, "results", f"{e}-{m}-s{s}.json"))]
     if left:
         print(f"{len(left)} runs not finished: keep this session's output and run the queue again in a new session.")
+
+
+def cotest(a):
+    """throughput of jobs alone and two at a time on one GPU (synthetic data, full size)"""
+    base = os.path.join(a.out, "cotest")
+    shutil.rmtree(base, ignore_errors=True)
+    steps = a.steps
+    env = dict(os.environ, GS_THREADS=str(max(1, (os.cpu_count() or 2) // 2)))  # the CPU split as in the queue
+
+    def job(exp, method, tag):
+        full = EXPS[exp]
+        over = (f"fake={full['batch'] * steps} epochs=1" if exp == "resnet"
+                else f"fake=2000000 tokens={full['batch'] * full['ctx'] * steps}")
+        return [sys.executable, os.path.abspath(__file__), "run", "--exp", exp, "--method", method, "--seed", "1",
+                "--out", base, "--tag", tag, "--set", *over.split(), "log_every=5", "memwin=5", "eval_every=1000000000", "eval_batches=2"]
+
+    def step_sec(exp, method, tag):
+        r = json.load(open(os.path.join(base, "results", f"{exp}-{method}-s1-{tag}.json")))
+        return statistics.median(r["times"][1:] or r["times"])
+
+    pairs = [(("resnet", "dbw"), ("resnet", "dbw")), (("resnet", "cap"), ("tx", "float")),
+             (("tx", "dbw"), ("tx", "dbw")), (("resnet", "float"), ("resnet", "float"))]
+    alone = {}
+    for pair in pairs:
+        for j in pair:
+            if j not in alone:
+                subprocess.run(job(*j, "alone"), check=True, stdout=subprocess.DEVNULL, env=env)
+                alone[j] = step_sec(*j, "alone")
+    for i, (x, y) in enumerate(pairs):
+        ps = [subprocess.Popen(job(*j, f"co{i}{k}"), stdout=subprocess.DEVNULL, env=env) for k, j in enumerate((x, y))]
+        for p in ps:
+            if p.wait():
+                raise RuntimeError("a co-run job failed")
+        sx, sy = step_sec(*x, f"co{i}0"), step_sec(*y, f"co{i}1")
+        gain = alone[x] / sx + alone[y] / sy  # work done per second, relative to one job alone
+        print(f"{'-'.join(x):13s} + {'-'.join(y):13s}  alone {alone[x] * 1000:5.0f} / {alone[y] * 1000:5.0f} ms/step  "
+              f"together {sx * 1000:5.0f} / {sy * 1000:5.0f} ms/step  throughput x{gain:.2f}", flush=True)
+    print("x1.00 means no gain from sharing a GPU; x2.00 means two jobs run as fast as one alone")
+    shutil.rmtree(base, ignore_errors=True)
 
 
 def summary(out):
@@ -1038,7 +1114,7 @@ def bench(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("selftest", "bench", "prepare", "queue", "run", "status", "summary", "short"):
+    for name in ("selftest", "bench", "cotest", "prepare", "queue", "run", "status", "summary", "short"):
         q = sub.add_parser(name)
         q.add_argument("--out", default=default_out())
         q.add_argument("--data", default="/tmp/gpustudy-data")
@@ -1047,7 +1123,9 @@ def main():
             q.add_argument("--hours", type=float, default=11.0, help="stop starting and checkpoint after this long")
             q.add_argument("--min_start", type=float, default=10.0, help="minutes left below which no run starts")
             q.add_argument("--only", default="", help="comma list of experiments or methods, e.g. resnet or dbw,float")
-        if name == "bench":
+            q.add_argument("--per_gpu", type=int, default=2, help="most jobs that share one GPU")
+            q.add_argument("--max_jobs", type=int, default=0, help="most jobs at once (default: the CPU cores)")
+        if name in ("bench", "cotest"):
             q.add_argument("--steps", type=int, default=60)
         if name == "run":
             q.add_argument("--exp", required=True, choices=list(EXPS))
@@ -1061,6 +1139,8 @@ def main():
         sys.exit(selftest(a))
     if a.cmd == "bench":
         return bench(a)
+    if a.cmd == "cotest":
+        return cotest(a)
     if a.cmd == "prepare":
         return prepare(a.data)
     if a.cmd == "queue":
@@ -1083,6 +1163,8 @@ def main():
     tag = a.tag or ("custom" + hashlib.sha1(json.dumps(over, sort_keys=True).encode()).hexdigest()[:6] if over else "")
     if a.method not in METHODS[a.exp]:
         sys.exit(f"--method for {a.exp} is one of {', '.join(METHODS[a.exp])}")
+    if os.environ.get("GS_THREADS"):  # a share of the CPU cores, when several jobs run at once
+        torch.set_num_threads(int(os.environ["GS_THREADS"]))
     c = make_cfg(a.exp, a.method, a.seed, over, tag)
     if not c["fake"]:
         prepare(a.data, [a.exp])
