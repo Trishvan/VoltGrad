@@ -866,7 +866,7 @@ def queue(a):
     deadline = time.time() + a.hours * 3600
     import_previous(out)
     only = set(a.only.split(",")) if a.only else None
-    plan = [(e, m, s) for e, m, s in PLAN if (only is None or e in only or m in only)
+    plan = [(e, m, s) for e, m, s in PLAN if (only is None or e in only or m in only or f"{e}-{m}" in only)
             and not os.path.exists(os.path.join(out, "results", f"{e}-{m}-s{s}.json"))]
     plan.sort(key=lambda r: (r[2], remaining_hours(out, *r)))
     prepare(a.data, sorted({e for e, _, _ in plan if not EXPS[e]["fake"]}))
@@ -917,7 +917,7 @@ def queue(a):
     status(out)
     if failed:
         print("failed this session:", ", ".join(failed))
-    left = [1 for e, m, s in PLAN if (only is None or e in only or m in only)
+    left = [1 for e, m, s in PLAN if (only is None or e in only or m in only or f"{e}-{m}" in only)
             and not os.path.exists(os.path.join(out, "results", f"{e}-{m}-s{s}.json"))]
     if left:
         print(f"{len(left)} runs not finished: keep this session's output and run the queue again in a new session.")
@@ -1124,7 +1124,7 @@ def main():
             q.add_argument("--gpus", default=",".join(str(i) for i in range(max(1, torch.cuda.device_count()))))
             q.add_argument("--hours", type=float, default=11.0, help="stop starting and checkpoint after this long")
             q.add_argument("--min_start", type=float, default=10.0, help="minutes left below which no run starts")
-            q.add_argument("--only", default="", help="comma list of experiments or methods, e.g. resnet or dbw,float")
+            q.add_argument("--only", default="", help="comma list of experiments, methods or both, e.g. resnet, dbw,float or resnet-float")
             q.add_argument("--per_gpu", type=int, default=2, help="most jobs that share one GPU")
             q.add_argument("--max_jobs", type=int, default=0, help="most jobs at once (default: the CPU cores)")
         if name in ("bench", "cotest"):
