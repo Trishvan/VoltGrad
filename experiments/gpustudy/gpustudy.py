@@ -32,6 +32,7 @@ Commands
              run it again (in a new session) and it carries on from the checkpoints
   run        one run: --exp resnet|tx --method NAME --seed N
   status     which runs are done, part done or not started
+  short      one line for each tagged run (the notebook's short checks)
   summary    mean and SD over seeds of each method, written to summary.csv
 
 Every run writes results/<name>.json when it finishes and keeps ckpt/<name>.pt while it is
@@ -72,7 +73,8 @@ EXPS = {
                    ckpt_minutes=30.0, fake=0),
     "tx": dict(tokens=5e8, batch=64, ctx=512, layers=6, width=512, heads=8, lr=3e-3, warmup=500, wd=0.1,
                q="10,6,6,10", k="12,10,8,11", tau=0.05, clip_norm=1.0, eval_every=1000, eval_batches=100,
-               log_every=50, amp=True, chunk=1 << 20, memwin=20, ckpt_minutes=30.0, fake=0),
+               log_every=50, amp=True, chunk=1 << 20, memwin=20, ckpt_minutes=30.0, fake=0,
+               val="test"),  # val=tune scores on fw_tune, for choosing settings without touching fw_test
 }
 METHODS = {
     "resnet": {"float": ("float", None), "dbw": ("dbw", "nearest"), "floor": ("dbw", "floor"),
@@ -155,13 +157,13 @@ class CifarData:
 class ByteData:
     """FineWeb-Edu bytes (fw_train.u8, fw_test.u8 of ../txstudy/prepare_fineweb.py) in memory maps"""
 
-    def __init__(s, root, dev, fake=0):
+    def __init__(s, root, dev, fake=0, val="test"):
         if fake:
             r = np.random.default_rng(0)
             s.train, s.val = r.integers(0, 256, fake, dtype=np.uint8), r.integers(0, 256, fake // 4, dtype=np.uint8)
         else:
             s.train = np.memmap(os.path.join(root, "fw", "fw_train.u8"), dtype=np.uint8, mode="r")
-            s.val = np.memmap(os.path.join(root, "fw", "fw_test.u8"), dtype=np.uint8, mode="r")
+            s.val = np.memmap(os.path.join(root, "fw", f"fw_{val}.u8"), dtype=np.uint8, mode="r")
         s.dev, s.nbytes = dev, 0
 
     def _get(s, src, i, ctx):
@@ -667,7 +669,7 @@ def train(c, out, data_dir, deadline=None, stop_at=None, quiet=False):
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if dev.type == "cuda" and not torch.are_deterministic_algorithms_enabled():
         torch.backends.cudnn.benchmark = True
-    data = (CifarData if c["exp"] == "resnet" else ByteData)(data_dir, dev, c["fake"])
+    data = CifarData(data_dir, dev, c["fake"]) if c["exp"] == "resnet" else ByteData(data_dir, dev, c["fake"], c["val"])
     tr = Trainer(c, dev, data)
     if os.path.exists(ck):
         tr.load(ck)
@@ -913,6 +915,18 @@ def summary(out):
     return rows
 
 
+def short(out):
+    """one line for each tagged run (the short checks): metric, state, peak memory, speed"""
+    for f in sorted(glob.glob(os.path.join(out, "results", "*.json"))):
+        r = json.load(open(f))
+        if r["name"] == f"{r['exp']}-{r['method']}-s{r['seed']}":
+            continue
+        pk = f"{max(m['peak'] for m in r['mem']) / 2 ** 20:5.0f} MiB" if r["mem"] else "    -    "
+        bits = " ".join(f"{k}{v:.1f}" for k, v in r["bits_avg"].items())
+        print(f"{r['name']:28s} {r['metric_name']} {r['metric']:.4f}  state {sum(r['state_bytes'].values()) / r['params']:.2f} B/param  "
+              f"peak {pk}  {r['step_sec_median'] * 1000:5.0f} ms/step  skipped {r['skipped_steps']}  bits {bits}")
+
+
 TINY = {"resnet": dict(base=8, blocks="1,1,1,1", batch=32, epochs=2, eval_every=1, log_every=4, fake=256, chunk=3000),
         "tx": dict(layers=2, width=32, heads=2, ctx=32, batch=8, tokens=8 * 32 * 16, warmup=3, eval_every=8,
                    eval_batches=2, log_every=4, fake=200_000, chunk=3000)}
@@ -1024,7 +1038,7 @@ def bench(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("selftest", "bench", "prepare", "queue", "run", "status", "summary"):
+    for name in ("selftest", "bench", "prepare", "queue", "run", "status", "summary", "short"):
         q = sub.add_parser(name)
         q.add_argument("--out", default=default_out())
         q.add_argument("--data", default="/tmp/gpustudy-data")
@@ -1055,6 +1069,8 @@ def main():
         return status(a.out)
     if a.cmd == "summary":
         return summary(a.out)
+    if a.cmd == "short":
+        return short(a.out)
     over = {}
     for kv in a.set:
         k, v = kv.split("=", 1)
